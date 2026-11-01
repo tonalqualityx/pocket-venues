@@ -132,7 +132,10 @@ DEMO_INVITE = "/join?code=demo-invite-open-door-0001"  # the waiting invite in s
 
 
 def wait_turnstile(page):
-    """Turnstile (always-pass test key locally) fills a hidden input once the widget has run. Submit only after that."""
+    """Turnstile (always-pass test key locally) fills a hidden input once the widget has run. Submit only after that.
+    No widget on the page (Turnstile off, as on the preview until a real key is set) means nothing to wait for."""
+    if page.locator(".cf-turnstile").count() == 0:
+        return
     page.wait_for_function(
         "() => { const i = document.querySelector('input[name=\"cf-turnstile-response\"]'); return !!i && i.value.length > 0; }",
         timeout=30000,
@@ -140,7 +143,14 @@ def wait_turnstile(page):
 
 
 def make_invite(browser):
-    """A fresh invite link, made through the real /invites form by a member who can invite."""
+    """A fresh invite link, made through the real /invites form by a member who can invite.
+    Remote runs have no admin, and the demo member's 5 invites run out, so scripts/remote-smoke.sh pre-mints
+    codes in the preview database and passes them in SMOKE_INVITE_CODES (comma separated)."""
+    pre = [c for c in os.environ.get("SMOKE_INVITE_CODES", "").split(",") if c]
+    if pre:
+        code = pre[INVITER.setdefault("used", 0) % len(pre)]
+        INVITER["used"] += 1
+        return "/join?code=" + code
     ctx = new_context(browser, "1440", INVITER["state"])
     pg = ctx.new_page()
     go(pg, BASE + "/invites")
@@ -173,6 +183,11 @@ def main():
     SHOTS.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch()
+        # SMOKE_ONLY=nojs reruns just the no-JS upload (the preview's sign-in rate limit can stop a full run there).
+        if os.environ.get("SMOKE_ONLY") == "nojs":
+            no_js_photo_upload(browser)
+            browser.close()
+            return finish()
 
         # ---- demo user and admin: reuse the session the node tests cache, else sign in through the form ----
         cache_file = ROOT / ".wrangler" / "test-sessions.json"
