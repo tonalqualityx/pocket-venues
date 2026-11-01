@@ -46,8 +46,8 @@
     // "true" = new accounts need an invite. Existing accounts always sign in as before.
     "INVITE_ONLY": "true",
     "INVITES_PER_MEMBER": "5",
-    // Turnstile site key (public). Empty = Turnstile off. The secret is TURNSTILE_SECRET (wrangler secret, never in this file).
-    "TURNSTILE_SITE_KEY": ""
+    // Turnstile site key (public; widget "Pocket Venues", created 2026-11-01 for the workers.dev host + pocketvenues.com + www). Empty = Turnstile off. The secret is TURNSTILE_SECRET (wrangler secret, never in this file).
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAFvxe8N0XYJtgeCb"
   },
   "observability": { "enabled": true }
 }

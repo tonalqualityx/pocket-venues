@@ -72,7 +72,7 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 |---|---|
 | `INVITE_ONLY` | Signup is invite-only unless the value is exactly `"false"`; a missing or odd value also means invite-only. `"true"` in `wrangler.jsonc`. |
 | `INVITES_PER_MEMBER` | `"5"`: invites a member may have waiting or used at once. Admins have no limit. |
-| `TURNSTILE_SITE_KEY` | Public site key. **Empty in `wrangler.jsonc` = Turnstile off.** |
+| `TURNSTILE_SITE_KEY` | Public site key. Set to the "Pocket Venues" widget (`0x4AAAAAAFvxe8N0XYJtgeCb`, hosts: the workers.dev preview, pocketvenues.com, www) since 2026-11-01; its secret is set. Empty = Turnstile off. |
 | `TURNSTILE_SECRET` | Secret for siteverify. Never in a file: `wrangler secret put TURNSTILE_SECRET`. |
 | `FROM_EMAIL` | `no-reply@pocketvenues.com` (Email Sending is enabled on that zone). There is no inbox on pocketvenues.com yet (Mike, 2026-11-01); switch to `hello@pocketvenues.com` once one exists. `DEMO_MODE=true` still means nothing is sent. |
 

@@ -63,11 +63,11 @@ describe("origin check (finding 17)", () => {
     const site = lines.find((l) => /"SITE_URL"/.test(l));
     assert.match(site, /"SITE_URL":\s*"https:\/\/pocket-venues\.mike-837\.workers\.dev"/);
     assert.equal(/127\.0\.0\.1|localhost/.test(site), false);
-    // round 2 config: invite-only, mail from the product's own domain, Turnstile off until a widget exists, photos bucket bound
+    // round 2 config: invite-only, mail from the product's own domain, real Turnstile site key, photos bucket bound
     const cfg = lines.join("\n");
     assert.match(cfg, /"INVITE_ONLY":\s*"true"/);
     assert.match(cfg, /"FROM_EMAIL":\s*"no-reply@pocketvenues\.com"/);
-    assert.match(cfg, /"TURNSTILE_SITE_KEY":\s*""/);
+    assert.match(cfg, /"TURNSTILE_SITE_KEY":\s*"0x4AAAAAAFvxe8N0XYJtgeCb"/);
     assert.match(cfg, /"binding":\s*"PHOTOS"[^}]*"bucket_name":\s*"pocket-venues-photos"/);
     assert.match(cfg, /"DEMO_MODE":\s*"true"/);
   });
