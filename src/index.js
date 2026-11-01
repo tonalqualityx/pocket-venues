@@ -1,0 +1,138 @@
+/**
+ * Pocket Venues: one Worker. Server-rendered HTML, D1, send_email, and a daily cron.
+ * The Worker routes every request (run_worker_first); /css /js /fonts /img go to ASSETS.
+ */
+import { loadSession } from "./lib/auth.js";
+import { secure, redirect } from "./lib/http.js";
+import { runDigest } from "./lib/alerts.js";
+import { errorPage, notFound } from "./views/layout.js";
+import { serveImage, idParam } from "./routes/util.js";
+import * as auth from "./routes/auth.js";
+import * as browse from "./routes/browse.js";
+import * as prof from "./routes/profiles.js";
+import * as tours from "./routes/tours.js";
+import * as dash from "./routes/dashboard.js";
+import * as hellos from "./routes/hellos.js";
+import * as pages from "./routes/pages.js";
+
+const routes = [];
+function add(method, pattern, handler) {
+  const names = [];
+  const re = new RegExp("^" + pattern.replace(/:([a-z]+)/g, (_, n) => (names.push(n), "([^/]+)")) + "/?$");
+  routes.push({ method, re, names, handler });
+}
+
+add("GET", "", browse.homePage);
+add("GET", "/search", browse.searchRedirect);
+add("GET", "/artists", browse.artistsPage);
+add("GET", "/venues", browse.venuesPage);
+add("GET", "/passing-through", browse.passingPage);
+add("GET", "/api/places", browse.placesApi);
+add("GET", "/a/:slug", prof.artistPage);
+add("GET", "/v/:slug", prof.venuePage);
+add("GET", "/t/:id", prof.tourViewPage);
+add("GET", "/photo/:id", async (ctx) => {
+  const id = idParam(ctx.params.id);
+  return (id && (await serveImage(ctx.env, id))) || notFound(ctx);
+});
+
+add("GET", "/signin", auth.signinPage);
+add("POST", "/signin", auth.signinPost);
+add("GET", "/auth/verify", auth.verifyPage);
+add("POST", "/auth/verify", auth.verifyPost);
+add("POST", "/signout", auth.signoutPost);
+add("GET", "/welcome", auth.welcomePage);
+add("POST", "/welcome", auth.welcomePost);
+
+add("GET", "/dashboard", dash.dashboardPage);
+add("GET", "/dashboard/artists/new", prof.artistNewPage);
+add("POST", "/dashboard/artists/new", prof.artistCreate);
+add("GET", "/dashboard/artists/:id/edit", prof.artistEditPage);
+add("POST", "/dashboard/artists/:id/edit", prof.artistUpdate);
+add("POST", "/dashboard/artists/:id/delete", prof.artistDelete);
+add("POST", "/dashboard/artists/:id/hide", prof.artistHide);
+add("GET", "/dashboard/venues/new", prof.venueNewPage);
+add("POST", "/dashboard/venues/new", prof.venueCreate);
+add("GET", "/dashboard/venues/:id/edit", prof.venueEditPage);
+add("POST", "/dashboard/venues/:id/edit", prof.venueUpdate);
+add("POST", "/dashboard/venues/:id/delete", prof.venueDelete);
+add("POST", "/dashboard/venues/:id/hide", prof.venueHide);
+add("POST", "/dashboard/venues/:id/pause", dash.venuePause);
+add("GET", "/dashboard/tours/new", tours.tourNewPage);
+add("POST", "/dashboard/tours/new", tours.tourCreate);
+add("GET", "/dashboard/tours/:id/edit", tours.tourEditPage);
+add("POST", "/dashboard/tours/:id/edit", tours.tourUpdate);
+add("POST", "/dashboard/tours/:id/delete", tours.tourDelete);
+add("POST", "/dashboard/tours/:id/hide", tours.tourHide);
+add("GET", "/dashboard/alerts", dash.alertsPage);
+add("POST", "/dashboard/alerts/:id/dismiss", dash.alertDismiss);
+add("POST", "/dashboard/alerts/:id/mute", dash.alertMute);
+add("GET", "/dashboard/hellos", hellos.helloListPage);
+add("POST", "/dashboard/hellos/:id/accept", hellos.helloAccept);
+add("POST", "/dashboard/hellos/:id/decline", hellos.helloDecline);
+add("POST", "/dashboard/hellos/:id/block", hellos.helloBlock);
+add("POST", "/dashboard/hellos/:id/withdraw", hellos.helloWithdraw);
+add("GET", "/hello/new", hellos.helloNewPage);
+add("POST", "/hello/new", hellos.helloSend);
+add("GET", "/report", (ctx) => hellos.reportPage(ctx));
+add("POST", "/report", hellos.reportPost);
+
+add("GET", "/about", pages.aboutPage);
+add("GET", "/safety", pages.safetyPage);
+add("GET", "/faq", pages.faqPage);
+add("GET", "/robots.txt", pages.robots);
+add("GET", "/admin/reports", pages.adminReports);
+add("POST", "/admin/reports/:id/hide", pages.adminHide);
+add("POST", "/admin/reports/:id/dismiss", pages.adminDismiss);
+
+const STATIC = /^\/(css|js|fonts|img)\//;
+
+export default {
+  async fetch(request, env, execCtx) {
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/{2,}/g, "/");
+
+    if (STATIC.test(path)) {
+      const res = await env.ASSETS.fetch(request);
+      const h = secure(new Headers(res.headers));
+      h.set("Cache-Control", path.startsWith("/fonts/") ? "public, max-age=31536000, immutable" : "public, max-age=300");
+      return new Response(res.body, { status: res.status, headers: h });
+    }
+
+    const method = request.method === "HEAD" ? "GET" : request.method;
+    const session = await loadSession(env, request).catch(() => null);
+    const ctx = { request, env, execCtx, url, method: request.method, user: session?.user || null, session: session?.session || null, params: {} };
+
+    let matched = null;
+    let pathExists = false;
+    for (const r of routes) {
+      const m = path.match(r.re);
+      if (!m) continue;
+      pathExists = true;
+      if (r.method !== method) continue;
+      matched = { r, m };
+      break;
+    }
+    try {
+      if (!matched) {
+        if (pathExists) return await errorPage(ctx, 405, "That is not allowed here", "Use the buttons on the page instead.");
+        return await notFound(ctx);
+      }
+      matched.r.names.forEach((n, i) => (ctx.params[n] = decodeURIComponent(matched.m[i + 1])));
+      const res = await matched.r.handler(ctx);
+      return request.method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
+    } catch (e) {
+      if (e instanceof Response) return e;
+      console.error("pocket-venues error:", e?.stack || e?.message || e);
+      try {
+        return await errorPage(ctx, 500, "Something broke on our side", "It is not you. Please try again in a moment.");
+      } catch {
+        return new Response("Something broke on our side.", { status: 500 });
+      }
+    }
+  },
+
+  async scheduled(event, env, execCtx) {
+    execCtx.waitUntil(runDigest(env));
+  },
+};

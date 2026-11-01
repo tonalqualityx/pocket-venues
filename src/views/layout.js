@@ -1,0 +1,138 @@
+import { html, raw } from "../lib/html.js";
+import { htmlResponse } from "../lib/http.js";
+import { icon, spriteSheet, csrfInput } from "./components.js";
+import { unseenAlertCount } from "../lib/alerts.js";
+
+export const NOTICES = {
+  saved: "Saved.",
+  created: "Your profile is live.",
+  hidden: "Hidden. It no longer shows in search.",
+  shown: "It is live again.",
+  deleted: "Deleted.",
+  signedout: "You are signed out.",
+  hello_sent: "Your hello is on its way. They will see it in their dashboard.",
+  reported: "Thank you. We will take a look.",
+  accepted: "You are connected. Their contact details are below.",
+  declined: "Done. They will see a plain Not this time.",
+  blocked: "Blocked. They cannot send you hellos or show up in your alerts.",
+  dismissed: "Okay, we will skip that one.",
+  muted: "Muted. You will not get alerts for that artist.",
+  paused: "Alerts are paused.",
+  resumed: "Alerts are back on.",
+  tour_saved: "Your tour is saved.",
+  withdrawn: "Hello withdrawn.",
+};
+
+const LOGO = raw(`<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect x="5" y="3" width="22" height="26" rx="11" class="bm-window"/><rect x="9" y="8" width="14" height="17" rx="7" class="bm-glow"/><path d="M16 8v17M9 16.5h14" class="bm-bars"/></svg>`);
+
+function navLinks(ctx, counts, mobile) {
+  const p = ctx.url.pathname;
+  const cur = (path) => (p === path || p.startsWith(path + "/") ? raw(' aria-current="page"') : "");
+  const links = [
+    html`<a href="/venues"${cur("/venues")}>Find a venue</a>`,
+    html`<a href="/artists"${cur("/artists")}>Find an artist</a>`,
+    html`<a href="/passing-through"${cur("/passing-through")}>Passing through</a>`,
+  ];
+  if (mobile) links.push(html`<a href="/safety"${cur("/safety")}>Safety</a>`);
+  return links;
+}
+
+function accountLinks(ctx, counts, mobile) {
+  const p = ctx.url.pathname;
+  const cur = (path) => (p === path || p.startsWith(path + "/") ? raw(' aria-current="page"') : "");
+  if (!ctx.user) return [html`<a class="btn ${mobile ? "btn-ghost" : "btn-quiet"}" href="/signin">Sign in</a>`];
+  const badge = (n, what) => (n ? html`<span class="count"><span class="sr">${n} ${what}</span><span aria-hidden="true">${n}</span></span>` : "");
+  return [
+    html`<a href="/dashboard/alerts"${cur("/dashboard/alerts")}>Alerts${badge(counts.alerts, "new")}</a>`,
+    html`<a href="/dashboard/hellos"${cur("/dashboard/hellos")}>Hellos${badge(counts.hellos, "waiting")}</a>`,
+    html`<a class="btn ${mobile ? "btn-ghost" : "btn-quiet"}" href="/dashboard"${cur("/dashboard") && p === "/dashboard" ? cur("/dashboard") : ""}>Dashboard</a>`,
+    html`<form class="inline" method="post" action="/signout">${csrfInput(ctx)}<button class="btn btn-link" type="submit">Sign out</button></form>`,
+  ];
+}
+
+export async function page(ctx, opts) {
+  const { title, description, body, scripts = [], bodyClass = "", status = 200, noindex = false, bar = "", accent = "" } = opts;
+  const counts = { alerts: 0, hellos: 0 };
+  if (ctx.user) {
+    counts.alerts = await unseenAlertCount(ctx.env, ctx.user.id);
+    const r = await ctx.env.DB.prepare(`SELECT COUNT(*) AS n FROM hellos WHERE to_user_id = ? AND status = 'pending'`).bind(ctx.user.id).first();
+    counts.hellos = r?.n || 0;
+  }
+  const notice = NOTICES[ctx.url.searchParams.get("notice")] || null;
+  const full = title ? `${title} | Pocket Venues` : "Pocket Venues | Music in living rooms, free for everyone";
+  const desc = description || "Pocket Venues is a free place for musicians and people with a room to find each other. House concerts, no fees, no booking agents.";
+  const doc = html`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${full}</title>
+<meta name="description" content="${desc}">
+<meta name="theme-color" content="#FBF6EE">
+${noindex ? raw('<meta name="robots" content="noindex">') : ""}
+<link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/Fraunces-var.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body class="${bodyClass} ${accent ? "accent-" + accent : ""}">
+${spriteSheet()}
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="/">${LOGO}<span class="brand-name">Pocket Venues</span></a>
+    <nav class="nav-desktop" aria-label="Main">${navLinks(ctx, counts, false)}</nav>
+    <div class="header-actions nav-desktop">${accountLinks(ctx, counts, false)}</div>
+    <div class="header-mobile">
+      ${ctx.user ? html`<a class="btn btn-quiet" href="/dashboard">Dashboard</a>` : html`<a class="btn btn-quiet" href="/signin">Sign in</a>`}
+      <details class="menu" data-menu>
+        <summary class="menu-btn"><span class="sr">Menu</span><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></summary>
+        <div class="menu-panel">
+          <nav aria-label="Menu">${navLinks(ctx, counts, true)}${ctx.user ? accountLinks(ctx, counts, true).slice(0, 2) : ""}${ctx.user ? html`<form class="inline" method="post" action="/signout">${csrfInput(ctx)}<button class="btn btn-link" type="submit">Sign out</button></form>` : ""}</nav>
+        </div>
+      </details>
+    </div>
+  </div>
+</header>
+${notice ? html`<div class="wrap"><p class="notice" role="status">${icon("check")}<span>${notice}</span></p></div>` : ""}
+<main id="main" tabindex="-1">${body}</main>
+${bar}
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div>
+      <p class="footer-brand">Pocket Venues</p>
+      <p class="footer-text">A free place for musicians and people with a room to find each other. No fees, no booking agents, no ticketing.</p>
+      <p class="footer-text small">This is a working prototype. Profiles marked Demo are made up.</p>
+    </div>
+    <nav aria-label="Footer">
+      <ul class="footer-links">
+        <li><a href="/about">About</a></li>
+        <li><a href="/safety">Safety guide</a></li>
+        <li><a href="/faq">Questions and answers</a></li>
+        <li><a href="/passing-through">Passing through</a></li>
+      </ul>
+    </nav>
+  </div>
+</footer>
+${scripts.map((s) => html`<script src="${s}" defer></script>`)}
+<script src="/js/app.js" defer></script>
+</body>
+</html>`;
+  return htmlResponse(doc, { status });
+}
+
+export async function notFound(ctx, msg) {
+  return page(ctx, {
+    title: "Page not found",
+    status: 404,
+    noindex: true,
+    body: html`<section class="wrap narrow section"><h1 class="h1">We could not find that page</h1><p class="lead">${msg || "The link may be old, or the profile may be hidden."}</p><p><a class="btn btn-primary" href="/">Back to the front door</a> <a class="btn btn-ghost" href="/venues">Find a venue</a></p></section>`,
+  });
+}
+
+export async function forbidden(ctx, msg = "You do not have access to that.") {
+  return page(ctx, { title: "No access", status: 403, noindex: true, body: html`<section class="wrap narrow section"><h1 class="h1">No access</h1><p class="lead">${msg}</p><p><a class="btn btn-primary" href="/dashboard">Go to your dashboard</a></p></section>` });
+}
+
+export async function errorPage(ctx, status, title, msg) {
+  return page(ctx, { title, status, noindex: true, body: html`<section class="wrap narrow section"><h1 class="h1">${title}</h1><p class="lead">${msg}</p><p><a class="btn btn-primary" href="/">Back to the front door</a></p></section>` });
+}

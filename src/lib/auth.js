@@ -1,0 +1,136 @@
+import { parseCookies, randomToken, sha256Hex } from "./http.js";
+import { addMinutes, nowIso } from "./dates.js";
+import { sendEmail } from "./email.js";
+
+export const COOKIE = "pv_session";
+const SESSION_DAYS = 30;
+const TOKEN_MINUTES = 15;
+export const SIGNIN_LIMIT = 5;
+export const SIGNIN_WINDOW_SEC = 15 * 60;
+
+export function sessionCookie(token) {
+  return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`;
+}
+export function clearSessionCookie() {
+  return `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+}
+
+export async function loadSession(env, request) {
+  const tok = parseCookies(request.headers.get("Cookie"))[COOKIE];
+  if (!tok || tok.length < 20 || tok.length > 128) return null;
+  const hash = await sha256Hex(tok);
+  const row = await env.DB.prepare(
+    `SELECT s.id AS session_id, s.csrf, s.expires_at, u.id, u.email, u.display_name, u.role_pref, u.is_admin, u.adult_confirmed_at, u.verified_at, u.created_at
+     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`
+  ).bind(hash).first();
+  if (!row || row.expires_at < nowIso()) return null;
+  const { session_id, csrf, expires_at, ...user } = row;
+  return { user, session: { id: session_id, csrf, expires_at } };
+}
+
+export async function startSession(env, userId) {
+  const token = randomToken(32);
+  const csrf = randomToken(24);
+  const now = nowIso();
+  await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, csrf, created_at, expires_at) VALUES (?,?,?,?,?)`)
+    .bind(await sha256Hex(token), userId, csrf, now, addMinutes(now, SESSION_DAYS * 1440))
+    .run();
+  return { token, cookie: sessionCookie(token) };
+}
+
+export async function endSession(env, request) {
+  const tok = parseCookies(request.headers.get("Cookie"))[COOKIE];
+  if (tok) await env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ?`).bind(await sha256Hex(tok)).run();
+}
+
+/** CSRF layer 1: the Origin header must be this site. A missing Origin on a POST is refused. */
+export function originOk(request, env) {
+  const o = request.headers.get("Origin");
+  if (!o || o === "null") return false;
+  try {
+    const origin = new URL(o).origin;
+    const allowed = new Set([new URL(request.url).origin]);
+    try {
+      allowed.add(new URL(env.SITE_URL).origin);
+    } catch {}
+    return allowed.has(origin);
+  } catch {
+    return false;
+  }
+}
+
+export function safeNext(next) {
+  const n = String(next || "");
+  if (!n.startsWith("/") || n.startsWith("//") || n.includes("\\") || n.length > 300 || /[\u0000-\u001F]/.test(n)) return null;
+  return n;
+}
+
+export const EMAIL_RE = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']{2,}$/;
+
+/** Fixed-window counter in D1. Returns true when this hit is allowed. */
+export async function rateLimit(env, key, limit, windowSec) {
+  const now = Math.floor(Date.now() / 1000);
+  const cutoff = now - windowSec;
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN window_start <= ? THEN 1 ELSE count + 1 END,
+       window_start = CASE WHEN window_start <= ? THEN ? ELSE window_start END
+     RETURNING count`
+  ).bind(key, now, cutoff, cutoff, now).first();
+  return (row?.count ?? 1) <= limit;
+}
+
+/**
+ * Create a single-use login token and (unless demo) email the link.
+ * Returns {limited} or {link, emailed}. The token is stored hashed.
+ */
+export async function createLoginLink(env, request, email, next) {
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ipKey = "signin:ip:" + (await sha256Hex(ip + ":pv")).slice(0, 32);
+  const emailKey = "signin:email:" + (await sha256Hex(email)).slice(0, 32);
+  const okEmail = await rateLimit(env, emailKey, SIGNIN_LIMIT, SIGNIN_WINDOW_SEC);
+  const okIp = await rateLimit(env, ipKey, SIGNIN_LIMIT, SIGNIN_WINDOW_SEC);
+  if (!okEmail || !okIp) return { limited: true };
+
+  const token = randomToken(32);
+  const now = nowIso();
+  await env.DB.prepare(`INSERT INTO login_tokens (token_hash, email, next, created_at, expires_at) VALUES (?,?,?,?,?)`)
+    .bind(await sha256Hex(token), email, safeNext(next), now, addMinutes(now, TOKEN_MINUTES))
+    .run();
+  const link = `${new URL(env.SITE_URL).origin === new URL(request.url).origin ? env.SITE_URL.replace(/\/$/, "") : new URL(request.url).origin}/auth/verify?token=${token}`;
+
+  if (String(env.DEMO_MODE) === "true") {
+    const u = await env.DB.prepare(`SELECT is_admin FROM users WHERE email = ?`).bind(email).first();
+    const hide = u?.is_admin && String(env.DEMO_SHOW_ADMIN_LINK) !== "true";
+    await sendEmail(env, { kind: "signin", to: email, subject: "Your Pocket Venues sign-in link", text: "", logBody: false });
+    return { link: hide ? null : link, emailed: false };
+  }
+  const text = `Here is your sign-in link for Pocket Venues. It works once and expires in ${TOKEN_MINUTES} minutes.\n\n${link}\n\nIf you did not ask for this, you can ignore this email.`;
+  await sendEmail(env, { kind: "signin", to: email, subject: "Your Pocket Venues sign-in link", text, logBody: false });
+  return { link: null, emailed: true };
+}
+
+/** Atomically spend a login token. Returns {email, next} or null. */
+export async function spendLoginToken(env, token) {
+  if (!token || token.length < 20 || token.length > 128) return null;
+  const now = nowIso();
+  const row = await env.DB.prepare(
+    `UPDATE login_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING email, next`
+  ).bind(now, await sha256Hex(token), now).first();
+  return row || null;
+}
+
+export async function tokenIsLive(env, token) {
+  if (!token || token.length < 20 || token.length > 128) return false;
+  const row = await env.DB.prepare(`SELECT 1 AS ok FROM login_tokens WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?`)
+    .bind(await sha256Hex(token), nowIso()).first();
+  return !!row;
+}
+
+export async function upsertUserOnLogin(env, email) {
+  const now = nowIso();
+  await env.DB.prepare(`INSERT OR IGNORE INTO users (email, created_at) VALUES (?, ?)`).bind(email, now).run();
+  await env.DB.prepare(`UPDATE users SET verified_at = COALESCE(verified_at, ?) WHERE email = ?`).bind(now, email).run();
+  return env.DB.prepare(`SELECT * FROM users WHERE email = ?`).bind(email).first();
+}

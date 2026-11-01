@@ -1,0 +1,43 @@
+// Pocket Venues prototype: one Cloudflare Worker with static assets, D1, send_email and a daily cron.
+// Conventions follow ~/Documents/scp-feedback/wrangler.jsonc.
+// DO NOT deploy from here without replacing the placeholder database_id (see README "Deploy").
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pocket-venues",
+  "main": "src/index.js",
+  // Keep both lines (see Wright sites): Node compat must be explicit on this compatibility date.
+  "compatibility_date": "2026-09-08",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    // The Worker routes every request; it hands /css /js /fonts /img to ASSETS itself.
+    "run_worker_first": true
+  },
+  "send_email": [{ "name": "EMAIL" }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pocket-venues",
+      // PLACEHOLDER. Replace with the id from `wrangler d1 create pocket-venues` at deploy time.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": { "crons": ["0 13 * * *"] },
+  "vars": {
+    // true = sign-in link shown on screen, no email is sent, cron only logs.
+    "DEMO_MODE": "true",
+    "SITE_URL": "http://127.0.0.1:8787",
+    "FROM_EMAIL": "forms@becomeindelible.com",
+    "FROM_NAME": "Pocket Venues",
+    // Where "near me" starts when we do not know better (see README Assumptions).
+    "DEFAULT_PLACE": "Burlington, VT",
+    // "true" = guess the visitor's place from Cloudflare's request.cf. Off locally so tests are stable.
+    "USE_CF_GEO": "false",
+    // Admin accounts get their sign-in link on screen in demo mode only when this is "true".
+    // Keep it "false" on any shared preview. Local dev turns it on through .dev.vars.
+    "DEMO_SHOW_ADMIN_LINK": "false"
+  },
+  "observability": { "enabled": true }
+}
