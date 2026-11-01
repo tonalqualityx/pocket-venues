@@ -45,9 +45,15 @@ def new_context(browser, vp, state=None):
         is_mobile=(vp == "390"),
         has_touch=(vp == "390"),
         storage_state=state,
-        extra_http_headers={"CF-Connecting-IP": fake_ip()},
+        # A spoofed CF-Connecting-IP only works locally; Cloudflare answers 1000 on the real edge.
+        extra_http_headers={"CF-Connecting-IP": fake_ip()} if "127.0.0.1" in BASE or "localhost" in BASE else {},
         reduced_motion="reduce",
     )
+    key = os.environ.get("PREVIEW_KEY")
+    if key:  # private preview gate: get the pv_preview cookie before anything else
+        page = ctx.new_page()
+        page.goto(BASE + "/preview?key=" + key)
+        page.close()
     return ctx
 
 
@@ -135,7 +141,9 @@ def main():
             cache = {}
         host = BASE.split("//")[1].split(":")[0]
         states = {}
-        for who, email in (("demo", "demo@pocketvenues.com"), ("admin", "admin@pocketvenues.com")):
+        # On the shared preview the admin link is off by design (DEMO_SHOW_ADMIN_LINK=false), so skip admin there.
+        who_list = (("demo", "demo@pocketvenues.com"),) if os.environ.get("PREVIEW_KEY") else (("demo", "demo@pocketvenues.com"), ("admin", "admin@pocketvenues.com"))
+        for who, email in who_list:
             key = f"{BASE}|{email}"
             state = None
             if cache.get(key):
@@ -261,9 +269,9 @@ def main():
                 check_page(pg, "demo " + name, path, vp, expect=status)
             ctx.close()
 
-            ctx = new_context(browser, vp, states["admin"])
+            ctx = new_context(browser, vp, states.get("admin"))
             pg = ctx.new_page()
-            for name, path, status in admin_pages:
+            for name, path, status in (admin_pages if "admin" in states else []):
                 check_page(pg, name, path, vp, expect=status)
             ctx.close()
 
@@ -373,8 +381,11 @@ def behaviour(browser, states, aid, vid):
     ctx.close()
 
     # core browse and forms work with JavaScript off
-    ctx = browser.new_context(viewport=VIEWPORTS["1440"], java_script_enabled=False, extra_http_headers={"CF-Connecting-IP": fake_ip()})
+    local = "127.0.0.1" in BASE or "localhost" in BASE
+    ctx = browser.new_context(viewport=VIEWPORTS["1440"], java_script_enabled=False, extra_http_headers={"CF-Connecting-IP": fake_ip()} if local else {})
     pg = ctx.new_page()
+    if os.environ.get("PREVIEW_KEY"):
+        pg.goto(BASE + "/preview?key=" + os.environ["PREVIEW_KEY"])
     pg.goto(BASE + "/venues", wait_until="load")
     pg.fill("#near", "Montpelier, VT")
     pg.select_option("#radius", "25")
@@ -537,8 +548,11 @@ def no_js_photo_upload(browser):
     state = tmp.storage_state()
     tmp.close()
     # reduced motion switches off smooth scrolling, which would otherwise make the submit button look "unstable" to a click
-    ctx = browser.new_context(viewport=VIEWPORTS["1440"], java_script_enabled=False, storage_state=state, reduced_motion="reduce", extra_http_headers={"CF-Connecting-IP": fake_ip()})
+    local = "127.0.0.1" in BASE or "localhost" in BASE
+    ctx = browser.new_context(viewport=VIEWPORTS["1440"], java_script_enabled=False, storage_state=state, reduced_motion="reduce", extra_http_headers={"CF-Connecting-IP": fake_ip()} if local else {})
     pg = ctx.new_page()
+    if os.environ.get("PREVIEW_KEY"):
+        pg.goto(BASE + "/preview?key=" + os.environ["PREVIEW_KEY"])
     name = "Photo Check NoJS"
     fill_artist_form_nojs(pg, name, FIXTURES / "real-photo.jpg")
     pg.click("main button[type=submit]:has-text('Create my profile')")

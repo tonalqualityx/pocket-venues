@@ -20,7 +20,7 @@
       "binding": "DB",
       "database_name": "pocket-venues",
       // PLACEHOLDER. Replace with the id from `wrangler d1 create pocket-venues` at deploy time.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "4d5f59d6-665a-47da-a0d2-7b6b5a3c5669",
       "migrations_dir": "migrations"
     }
   ],
