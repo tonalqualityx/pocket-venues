@@ -10,16 +10,26 @@ vanilla JS for enhancement only. **Zero npm dependencies** (`package.json` has s
 ## Run it locally
 
 ```
+cp .dev.vars.example .dev.vars   # once: SITE_URL for local origin checks, and DEMO_SHOW_ADMIN_LINK for the admin test account
+bash scripts/qa.sh               # the whole gate: reset -> start dev -> smoke (screenshots) -> node tests -> stop dev
+```
+
+`qa.sh` exits nonzero on any failure and prints a summary. Smoke runs before the node tests on purpose: the tests create
+odd profiles (XSS names and the like), and the screenshots in `qa/shots/` should show clean demo data.
+
+The pieces, if you want them one at a time:
+
+```
 bash scripts/dev-reset.sh      # fresh local D1: migrate + 40,844 places + demo seed (stop wrangler dev first)
 bash scripts/dev-start.sh      # wrangler dev on 127.0.0.1:8787 in the background (pid in .wrangler/dev.pid)
-node --test tests/             # 55 tests against the running server
+node --test tests/             # unit and server tests against the running server (includes the preview gate suite)
 /home/mike/Documents/Wright/.venv-qa/bin/python tests/browser/smoke.py   # Playwright + axe, screenshots to qa/shots/
 bash scripts/dev-stop.sh       # stop it
 ```
 
 `PORT=8790 bash scripts/dev-start.sh` plus `BASE_URL=http://127.0.0.1:8790` for the tests and smoke runs on another port.
-Run `dev-reset.sh` before a full run if the database has been through many test runs (tests create their own
-users and profiles, so they re-run fine, but the demo alert feed grows).
+The preview-gate tests (`tests/gate.test.mjs`) start their own second `wrangler dev` on port 8791 (`GATE_PORT` to change) with
+`PREVIEW_KEY` set and a separate, migrations-only database in `.wrangler/state-gate`, and stop it when the suite ends.
 
 Sign in as `demo@pocketvenues.com` (owns 2 artist and 2 venue profiles, has alerts and hellos) or
 `admin@pocketvenues.com` (sees `/admin/reports`). With `DEMO_MODE=true` the sign-in link is shown on screen and no email is sent.
@@ -28,31 +38,42 @@ Sign in as `demo@pocketvenues.com` (owns 2 artist and 2 venue profiles, has aler
 
 ```
 wrangler.jsonc          Worker, ASSETS (run_worker_first), D1 DB, send_email EMAIL, cron 13:00 UTC, vars
-migrations/0001_init.sql
+migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes)
 src/index.js            router, fetch + scheduled handlers
-src/lib/                html (the one escaping helper), auth, geo, validate, embeds, art, alerts, queries, email, dates
+src/lib/                html (the one escaping helper), auth, gate (preview wall), body (streamed size limit), images (metadata stripping),
+                        cleanup, geo, validate, embeds, art, alerts, queries, email, dates
 src/routes/             one module per area; src/views/ layout, components, profile pages, editors
 public/                 css, js (progressive enhancement), self-hosted fonts (OFL.txt included)
 scripts/                dev-reset/start/stop, places-sql.py, demo-seed.mjs
 seed/                   generated SQL (places.sql, demo.sql)
-tests/                  node:test suites (index.js makes `node --test tests/` work on Node 24+), browser/smoke.py
+tests/                  node:test suites (index.js makes `node --test tests/` work on Node 24+), browser/smoke.py, fixtures/ (real images made by Chromium)
 ```
 
 ## Deploy (not done in this build)
 
 1. `wrangler d1 create pocket-venues`, put the real id in `wrangler.jsonc` (it holds the placeholder `00000000-...`).
 2. `wrangler d1 migrations apply pocket-venues --remote`; load `seed/places.sql` (required) and `seed/demo.sql` (preview only).
-3. Set `SITE_URL`, keep `DEMO_MODE=true` and `DEMO_SHOW_ADMIN_LINK=false` on any shared preview. `DEMO_MODE=false` sends real email.
-4. `wrangler deploy`. Nothing in this repo deploys, touches DNS, or uses `--remote`.
+3. **Lock the preview before anything else:** `wrangler secret put PREVIEW_KEY` (a long random string). From then on every request
+   except `/robots.txt` needs the `pv_preview` cookie. Share the link `https://pocket-venues.mike-837.workers.dev/preview?key=<PREVIEW_KEY>`;
+   it sets a 30 day cookie and redirects to the home page. Everything else answers 401 "This is a private preview." Every response is
+   `noindex, nofollow` and robots.txt disallows all. Rotate the key by putting a new secret (old cookies stop working at once).
+4. Keep `DEMO_MODE=true` and `DEMO_SHOW_ADMIN_LINK=false` on any shared preview. `DEMO_MODE=false` sends real email. `SITE_URL` already
+   points at the preview; change it with any custom domain, because origin checks and digest links use it.
+5. `wrangler deploy`. Nothing in this repo deploys, touches DNS, or uses `--remote`.
+6. **Before launch (not preview): move photos from D1 to R2.** Images are base64 in `images.data`, which is fine for a prototype and wrong at scale.
 
 ## Security notes (all covered by tests)
 
-Magic links: 15 minutes, single use, stored hashed; GET only shows a confirm button, POST signs in. Session cookie `pv_session`:
+Preview gate: with `PREVIEW_KEY` set, every request (pages, assets, APIs) except `/robots.txt` needs an HMAC cookie; wrong key or no cookie is a
+401 page. Magic links: 15 minutes, single use, stored hashed; GET only shows a confirm page naming the account being signed in, POST signs in.
+Demo mode answers every email the same way (an admin gets a decoy link unless `DEMO_SHOW_ADMIN_LINK=true`). Session cookie `pv_session`:
 32 random bytes, stored hashed, HttpOnly, Secure, SameSite=Lax, 30 days. Every mutating route is POST, needs a session, checks
-ownership in SQL (`WHERE id = ? AND user_id = ?`), checks `Origin`, and checks a per-session CSRF token. All text goes through
-`html` tagged templates. Embed URLs are rebuilt from an allowlist. Strict CSP (no inline script or style). Public queries list their
-columns, so `private_address`, `contact_value` and owner email cannot ride along. Sign-in is limited to 5 per email and 5 per IP per
-15 minutes, plus honeypot and a 2 second minimum fill time. Uploads: WebP/JPEG/PNG only, 400 KB, checked by file signature.
+ownership in SQL (`WHERE id = ? AND user_id = ?`), checks `Origin` against exactly SITE_URL's origin, and checks a per-session CSRF token.
+Request bodies are size-limited while they stream (no Content-Length is refused). All text goes through `html` tagged templates. Embed URLs are
+rebuilt from an allowlist. Strict CSP (no inline script or style). Public queries list their columns, so `private_address`, `contact_value`
+and owner email cannot ride along. Sign-in is limited to 5 per email and 5 per IP per 15 minutes, plus honeypot and a 2 second minimum fill time.
+Uploads: WebP/JPEG/PNG only, 400 KB, parsed and rewritten without metadata on the server, stored under a random 128-bit key and served only
+for a visible profile or to its owner. Caps: 5 artist and 5 venue profiles per person, 20 photo uploads and 10 hellos per day, 10 reports per day.
 
 ## Assumptions
 
@@ -65,21 +86,30 @@ columns, so `private_address`, `contact_value` and owner email cannot ride along
 - **Place search** has no population data, so ambiguous names ("Burlington") prefer VT, NH, MA, ME, NY, CT, RI, then lowest id.
 - **Sign-in confirm step.** Because every state change must be POST, `/auth/verify?token=` shows a "Sign me in" button. This also keeps
   email link scanners from spending the token.
-- **Block is silent.** A blocked person gets a neutral "not taking hellos right now"; a blocked artist also disappears from the
-  blocker's alerts and digest. Block is one way.
-- **Hellos:** one open hello per profile pair; a Not this time blocks the same pair for 30 days; 10 per user per rolling 24 hours.
-  Any profile can say hello to any other visible profile owned by someone else. No email goes out for hellos (alerts digest only).
+- **Block is silent.** A blocked person gets a neutral "not taking hellos right now". For hellos a block is one way (the blocker may still
+  write to the blocked person). For alerts it is symmetric: if either person blocked the other, neither one's artists alert the other's
+  venues, in the feed, the rows and the digest. Block is also on accepted connections, for either person, and hides both contact reveals.
+- **Hellos:** one open hello per profile pair (also enforced by a unique index); a Not this time blocks the same pair for 30 days; 10 per user
+  per rolling 24 hours, enforced atomically. Hellos are never deleted: withdraw sets `withdrawn`, which still counts toward the cap; deleting a
+  profile closes its open hellos and keeps the rows. Sending needs a visible (live, not moderator-hidden) from-profile. Any visible profile can
+  say hello to any other visible profile owned by someone else. No email goes out for hellos (alerts digest only).
 - **Admin sign-in.** The admin link only shows in demo mode when `DEMO_SHOW_ADMIN_LINK=true`, which `.dev.vars` sets locally.
 - **Bandcamp** needs a numeric id for a real embed, which is not in a page URL. Page URLs render as a plain "Listen on Bandcamp" link;
   pasted `bandcamp.com/EmbeddedPlayer/album=...` URLs become click-to-load players. Seeded Spotify, YouTube and SoundCloud links are
   format-valid placeholders, not real recordings, so pressing play on them shows the provider's error.
-- **Photos** are stored base64 in D1 (`images.data`), as the SPEC says, to move to R2 before launch. The browser shrinks photos to WebP when JS is on.
-- **Tour dates** use US Eastern "today", so a stop ending today stays visible all day. Tours need 2 to 30 stops, no past dates.
-- **Alerts** are computed when a tour, a venue, an artist's visibility or a pause toggle changes (not on a schedule). The feed shows the
-  newest 500. The cron only sends the digest, and in demo mode it logs to `email_log` instead of sending.
+- **Photos** are stored base64 in D1 (`images.data`), as the SPEC says. **Move images to R2 before launch.** The browser shrinks photos to WebP when JS
+  is on; the server then strips metadata and re-parses whatever arrives, so a no-JS upload with EXIF GPS is cleaned too.
+- **Tour dates** use US Eastern "today", so a stop ending today stays visible all day. Tours need 2 to 30 stops. Each stop must be a real date from
+  today to 18 months ahead, end on or after start, and last at most 14 days (a longer stay is two stops). A stop that has passed is read-only.
+- **Alerts** are reconciled when a tour, a venue (any saved setting, pause, visibility) or an artist's visibility changes (not on a schedule): rows are
+  updated in place, stale unanswered ones are deleted, new matches are added. The feed shows one card per tour, 20 at a time (up to 500 stops read).
+  The cron cleans expired tokens, sessions and rate rows, then sends the digest; in demo mode it logs to `email_log` instead of sending.
+  A dismissed or answered alert that later stops matching is kept as a record but never shown.
 - **Draw, ask and needs** fields on tours follow product-research section 3. Reply-by dates were left out of the prototype.
 - **Copy** avoids dashes and exclamation marks everywhere, including seeded bios. Date ranges use a plain hyphen ("Nov 14-16").
 - **Safety and FAQ copy** is written from `research/product-research.md` sections 3 to 5, as general information, not legal advice.
+- **Migrations.** `0001_init.sql` was edited in place to make profile, hello, tour, stop and image ids `AUTOINCREMENT` (a deleted profile's id must never be
+  handed to a new one now that hellos and reports outlive profiles). Nothing is deployed, so there is no remote database to migrate; reset the local one.
 - Not built (per SPEC): maps, saved/heart, reviews, chat, phone verification, Turnstile, R2, invite-only mode.
 
 ## Demo data

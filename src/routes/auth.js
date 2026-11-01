@@ -1,6 +1,6 @@
 import { html, raw } from "../lib/html.js";
 import { redirect } from "../lib/http.js";
-import { createLoginLink, spendLoginToken, tokenIsLive, upsertUserOnLogin, startSession, endSession, clearSessionCookie, safeNext, EMAIL_RE } from "../lib/auth.js";
+import { createLoginLink, spendLoginToken, tokenEmail, upsertUserOnLogin, startSession, endSession, clearSessionCookie, safeNext, EMAIL_RE } from "../lib/auth.js";
 import { Fields } from "../lib/validate.js";
 import { page, errorPage } from "../views/layout.js";
 import { textField, checkField, choiceGroup, errorSummary, csrfInput, icon } from "../views/components.js";
@@ -81,8 +81,8 @@ function checkPage(ctx, { link, emailed, email }) {
 
 export async function verifyPage(ctx) {
   const token = ctx.url.searchParams.get("token") || "";
-  const live = await tokenIsLive(ctx.env, token);
-  if (!live) {
+  const email = await tokenEmail(ctx.env, token);
+  if (!email) {
     return page(ctx, { title: "Link expired", status: 400, noindex: true, body: html`<section class="wrap auth-wrap"><div class="auth-card"><h1 class="h2">That link did not work</h1><p>Sign-in links work once and expire after 15 minutes. Ask for a new one and use it right away.</p><p><a class="btn btn-primary" href="/signin">Get a new link</a></p></div></section>` });
   }
   return page(ctx, {
@@ -90,7 +90,8 @@ export async function verifyPage(ctx) {
     noindex: true,
     body: html`<section class="wrap auth-wrap"><div class="auth-card">
       <h1 class="h2">One more click</h1>
-      <p>Press the button to finish signing in on this device.</p>
+      <p class="signing-as">You are signing in as <strong>${email}</strong>.</p>
+      <p>Press the button to finish signing in on this device. If that is not your address, close this page.</p>
       <form method="post" action="/auth/verify" class="stack"><input type="hidden" name="token" value="${token}"><button class="btn btn-primary btn-block" type="submit">Sign me in</button></form>
     </div></section>`,
   });

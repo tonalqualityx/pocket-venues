@@ -1,0 +1,5 @@
+# Copy to .dev.vars for local work (gitignored). wrangler dev reads it.
+SITE_URL=http://127.0.0.1:8787
+DEMO_SHOW_ADMIN_LINK=true
+# Leave PREVIEW_KEY unset locally. The preview gate is off without it.
+# PREVIEW_KEY=pick-a-long-random-string

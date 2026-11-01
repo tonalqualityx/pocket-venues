@@ -293,10 +293,11 @@ select.sp-input { cursor: pointer; }
 .art { position: relative; overflow: hidden; width: 100%; display: block; font-size: 30px; border-radius: 12px; }
 .art-a { aspect-ratio: 1 / 1; display: grid; place-items: center; }
 .art-v { aspect-ratio: 4 / 3; }
-.art-v svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.art-v svg, .art-a .art-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .art-v::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(36,26,34,0) 30%, rgba(36,26,34,.28)); }
-.art-ripples { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .16; }
-.art-initials { position: relative; font-family: var(--display); font-weight: 700; font-size: 2em; letter-spacing: -0.02em; }
+.art-ripples { opacity: .16; }
+/* SVG units: the tile is 100 wide at every rendered size, so the letters always fit. */
+.art-initials { font-family: var(--display); font-weight: 700; font-size: 32px; letter-spacing: -0.5px; }
 .art-photo { aspect-ratio: 1 / 1; background: var(--sand); }
 .art-photo-v { aspect-ratio: 4 / 3; }
 .art-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -566,3 +567,18 @@ select.sp-input { cursor: pointer; }
 .footer-links { display: grid; gap: 0; }
 .footer-links a { color: var(--marigold); display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
 .footer-links a:hover { color: var(--paper); }
+
+/* ---------- round 2 ---------- */
+.proto-banner { background: var(--ink); color: var(--paper); }
+.proto-banner p { margin: 0; padding: 7px 16px; font-size: 14px; line-height: 1.35; text-align: center; font-weight: 500; }
+.alert-stops { display: grid; gap: 4px; margin: 0 0 8px; padding: 0; list-style: none; font-size: 16.5px; }
+.alert-stops li { padding-left: 14px; position: relative; }
+.alert-stops li::before { content: ""; position: absolute; left: 0; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--marigold); }
+.alert-more { margin-top: 20px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.stop-more { font-weight: 600; color: var(--ink); }
+.reveal-closed { background: var(--sand); }
+.report-snap { background: var(--sand); border-radius: 12px; padding: 12px 16px; margin: 10px 0; }
+.report-snap p { margin: 4px 0; }
+.signing-as { font-size: 18px; overflow-wrap: anywhere; }
+.stop-past { background: var(--sand); }
+.reveal .btn-link { color: var(--clay-dark); }

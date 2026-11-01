@@ -16,7 +16,7 @@ can't run Cron Triggers, which touring-alert digests need, and lack Workers Logs
 |---|---|
 | Pages + API | Worker `pocket-venues`, server-rendered HTML + small vanilla JS; `public/` as static assets |
 | Data | D1 database `pocket-venues` (SQLite) |
-| Photos | Stored in D1 `images` table as client-resized WebP (<= 1200px, <= 400 KB) for the prototype. Move to R2 before launch. |
+| Photos | Stored in D1 `images` table (base64) for the prototype, client-resized WebP (<= 1200px, <= 400 KB). The server rewrites every upload without metadata (EXIF/GPS/XMP/comments) and refuses anything that does not parse. Addressed by a random 128-bit key. **Move images to R2 before launch.** |
 | Login email + touring alert email | `send_email` binding (Email Sending, keyless). Prototype sender `forms@becomeindelible.com` (already onboarded). Onboard pocketvenues.com before launch. |
 | Digests | Cron Trigger, daily 13:00 UTC: touring alerts digest |
 | Bot defence | Honeypot + min-fill-time on public forms (Turnstile before launch) |
@@ -30,9 +30,18 @@ Environments:
 - Local: `wrangler dev` + local D1.
 - Preview: `https://pocket-venues.mike-837.workers.dev` (workers.dev, Indelible Inc. account
   837a694aa534ca841f0eb2a8fb59bf8a). The live landing page at pocketvenues.com is NOT touched.
+  `SITE_URL` in `wrangler.jsonc` is the preview URL; local dev overrides it through `.dev.vars` (see `.dev.vars.example`).
+  Origin checks accept exactly SITE_URL's origin.
+- **Preview gate (ruling 2026-11-01):** when the Worker has a `PREVIEW_KEY` secret, EVERY request (pages, assets, APIs)
+  except `/robots.txt` needs the cookie `pv_preview`, an HMAC (SHA-256, keyed with PREVIEW_KEY) of a fixed string. GET
+  `/preview?key=<PREVIEW_KEY>` (constant-time compare) sets it (HttpOnly, Secure, SameSite=Lax, 30 days) and redirects to `/`.
+  Without it: a small 401 page "This is a private preview." Every response carries `X-Robots-Tag: noindex, nofollow` and
+  robots.txt disallows everything. DEMO_MODE on-screen sign-in links live behind the gate. No PREVIEW_KEY (local) = gate off.
+  DEMO_MODE also shows a slim banner on every page: "Prototype. Everything here is made up. Please don't enter real details."
 - Vars: `DEMO_MODE=true` on local + preview: sign-in link is shown on screen instead of emailed and
   NO email is sent (protects sender reputation; test addresses would bounce). Cron logs what it
-  would send. `DEMO_MODE=false` = real email.
+  would send. `DEMO_MODE=false` = real email. Demo mode answers every email identically: an admin address
+  without `DEMO_SHOW_ADMIN_LINK=true` gets a decoy link that looks live and never signs anyone in.
 
 ## 2. Product scope for the prototype
 
@@ -43,7 +52,10 @@ messaging, reviews, ticketing (per discovery doc). Contact happens off-platform.
 ### Accounts
 - One user account (email only, passwordless magic link, 15 min single-use token, hashed at rest).
 - Session cookie `pv_session`: 32 random bytes, stored hashed, HttpOnly, Secure, SameSite=Lax, 30 days.
-- A user owns any number of artist profiles and venue profiles. Dashboard manages all of them.
+- The "Sign me in" confirm page shows the address being signed in ("You are signing in as ..."), so a login-CSRF link is noticeable.
+- The daily cron also deletes expired login tokens, expired sessions and old rate-limit rows.
+- A user owns up to **5 artist profiles and 5 venue profiles** (enforced atomically in the INSERT) and may upload **20 photos per day**.
+  Dashboard manages all of them.
 - Email verified = signed in at least once via the link (badge "Email verified" on profiles, plus
   "Member since <month year>").
 - Phone verification: NOT in the prototype (SMS cost + vendor). Flagged for launch.
@@ -76,12 +88,17 @@ Research (product-research.md section 5, design-patterns.md) is clear that publi
 the main safety and scraping risk. Ruling for the prototype (assumption, Mike can reverse): no
 contact info is ever shown publicly or to signed-in strangers. Instead:
 - A signed-in user picks one of their own profiles and sends a **hello** to another profile: a
-  short note (20-800 chars) + optional proposed date window. Max 10 hellos per user per day.
-- The recipient sees it in **Dashboard > Hellos** with Accept / Not this time / Block.
+  short note (20-800 chars) + optional proposed date window. Max 10 hellos per user per rolling day, enforced atomically
+  (one conditional INSERT). Sending needs a **visible** from-profile (live, not hidden by the owner or a moderator).
+  **Hellos are never deleted**: withdrawing sets status `withdrawn` (it still counts toward the cap and stays visible to
+  an admin); deleting a profile closes its open hellos and keeps the rows.
+- The recipient sees it in **Dashboard > Hellos** with Accept / Not this time / Block. An **accepted** connection also has
+  Block (for either person): it hides both contact reveals and, like any block, removes the pair from each other's alerts.
 - **Accept** reveals each side's profile contact method + value to the other (only to them, only
   for that connection). Not this time = sender sees "Not this time" with no reason. Block = sender
   can never send to any of that user's profiles again, and recipient never sees them in alerts.
 - No chat threads in v1. After accept, people talk off-platform. The accept screen links to /safety.
+- Blocks are symmetric for alerts (either side blocking excludes the pair from the feed, alert rows and the digest). Hellos stay one way.
 - Anonymous visitors see "Sign in to say hello". Unaccepted senders never see the contact value.
 - Public pages show city-level location only; distances rounded to whole miles; we never geocode
   street addresses. Venue pages carry the line "Exact address is shared only after you both agree."
@@ -89,19 +106,25 @@ contact info is ever shown publicly or to signed-in strangers. Instead:
 ### Passing through (touring)
 An artist profile can have tours: title, notes (<= 500 chars, e.g. draw, ask, what they need), and
 2-30 stops, each stop = place + date window (from/to) + "flexible" flag. Only future stops show.
+**Stop dates are validated as real calendar dates: from today up to 18 months ahead, end on or after start, a window of at most 14 days.
+A stop whose end date has passed is read-only in the editor and cannot be changed or dropped.** Date formatting is defensive: it never throws and never prints "undefined".
 - Public `/passing-through`: upcoming stops, filterable by near + radius + date window + genre.
-- On publish/update of a tour, compute alerts: every venue with touring alerts on, whose place is
-  within its alert radius of a stop, and (if the venue set a genre filter) sharing a genre. Insert
-  `tour_alerts` rows (unique venue+stop).
+- Alerts are reconciled (not just inserted) whenever a tour, a venue (alerts toggled, place, radius, genre filter, pause,
+  visibility) or an artist's visibility changes: every venue with touring alerts on and not paused, whose place is within its
+  alert radius of a stop, and (if the venue set a genre filter) sharing a genre, has a `tour_alerts` row (unique venue+stop).
+  Existing rows are updated in place (so dismissed stays dismissed, emailed stays emailed); stale unanswered rows are deleted;
+  only genuinely new matches insert. The feed itself also requires alerts on, not paused, and visible profiles.
 - Venue owner's dashboard shows an alerts feed (grouped by week) with unseen count badge in the nav.
-  Each row: artist tile, "Near <stop city> · Nov 14-16 · 20 mi from <venue>", buttons **Interested**
-  (opens the hello composer prefilled from that venue to the artist, with the stop dates) and
-  **Not this time** (dismiss). Per-artist mute; "pause alerts" toggle on the venue.
+  **One card per artist tour**, with the stops near the owner's space(s) listed inside ("Near <stop city> · Nov 14-16 · 20 mi from
+  <venue>"), one **Interested** (opens the hello composer prefilled from the earliest nearby stop's venue and dates) and one
+  **Not this time** (dismisses the whole card). 20 cards at a time with "Show more". Per-artist mute; "pause alerts" toggle on the venue.
+  The home page's "Passing through soon" shows one card per artist (soonest stop, "and N more stops"), up to three artists.
 - Tour fields also include: expected draw (I bring ~0-10 / 10-25 / 25+ people / not sure), the ask
   (lineup, set length, pay expectation default from the artist profile), and needs (floor space,
   a bed, a meal, PA, none).
 - Alerts never include host names or addresses; artist sees nothing about which venues were alerted.
-- Daily cron emails each venue owner a digest of unemailed alerts (DEMO_MODE: log only).
+- Daily cron emails each venue owner a digest of unemailed alerts (DEMO_MODE: log only). Rows are claimed first
+  (`UPDATE ... SET emailed_at WHERE emailed_at IS NULL ... RETURNING`) and only claimed rows are sent, so overlapping runs never double send.
 
 ### Browse / search
 `/artists` and `/venues`: near (place autocomplete, `/api/places?q=`), radius (10/25/50/100/250 mi,
@@ -112,7 +135,10 @@ form (works without JS; JS enhances with autosubmit and an off-canvas filter she
 
 ### Trust & safety (MVP-proportionate)
 - Report button on every profile, tour and hello -> `reports` table (reason enum + details); signed-in
-  only. Admin page `/admin/reports` (users with is_admin) can hide a profile.
+  only, **10 reports per person per day**. Only visible targets can be reported (hidden ones are 404, never named); a hello
+  only by someone in it. Each report stores a **snapshot** (the hello note and sender profile, or the profile/tour as reported).
+  Admin page `/admin/reports` (users with is_admin), 25 per page, shows the snapshot and can hide a profile or, for a hello,
+  **Hide sender profile**.
 - `/safety` guide: for hosts (bring a friend for first meetings, meet in public first, don't share
   your address until you've talked, trust your gut) and artists (tell someone where you're going,
   share the address with a friend, don't pay to play, confirm in writing). Link from every contact
@@ -132,7 +158,10 @@ form (works without JS; JS enhances with autosubmit and an off-canvas filter she
 
 ### Security requirements (gated by tests)
 - Every mutating route is POST, requires session, checks ownership server-side, and checks `Origin`
-  matches the site (CSRF). Forms also carry a per-session CSRF token.
+  is exactly SITE_URL's origin (CSRF). Forms also carry a per-session CSRF token.
+- Request bodies are counted while streaming: a POST without Content-Length (chunked) is refused (411), anything over the limit is
+  refused (413) even if Content-Length lies. Photo forms may be 1.5 MB, every other form 64 KB.
+- Bad percent-encoding in a path is a 404. Any other unexpected error is a friendly 500 page and a log line.
 - All user text HTML-escaped by a single `html` tagged-template helper; no raw interpolation.
 - Embed URLs: allowlist hosts, rebuilt into canonical embed URLs server-side; never echo arbitrary URL
   into an iframe src. Links get `rel="nofollow ugc noopener"`.
@@ -140,8 +169,10 @@ form (works without JS; JS enhances with autosubmit and an off-canvas filter she
 - CSP header: default-src 'self'; frame-src for the four embed hosts; img-src 'self' data:; no inline
   script (use files in /js); style-src 'self' (+ fonts self-hosted).
 - Rate limit sign-in requests per email and per IP (D1 counter, 5/15 min).
-- Image upload: accept only image/webp|jpeg|png <= 400 KB after client resize; served with
-  `Content-Type` from an allowlist and `X-Content-Type-Options: nosniff`.
+- Image upload: accept only image/webp|jpeg|png <= 400 KB after client resize. The server strips metadata (JPEG: APP1-APP15 and COM
+  dropped, JFIF kept; PNG: tEXt/zTXt/iTXt/eXIf/tIME dropped; WebP: EXIF and XMP chunks dropped, VP8X flags and RIFF size fixed),
+  re-parses the result (CRCs, markers, chunk sizes) and refuses anything that fails. Photos are served at `/photo/<random 128-bit hex key>`
+  only if attached to a visible profile or to the owner, with `Content-Type` from an allowlist and `X-Content-Type-Options: nosniff`.
 
 ### Seed / demo data
 Clearly fictional demo profiles (marked "Demo profile" badge): ~30 artists, ~20 venues, 4 tours,
@@ -171,12 +202,16 @@ Copy voice: plain, warm, short sentences, no hype, no em dashes or en dashes any
 compact chips: "Nov 14-16"). No exclamation marks in UI copy.
 
 ## 4. Gates (executed; exit code is the gate)
+0. **`bash scripts/qa.sh` runs the whole gate**: reset -> start dev -> smoke (screenshots, axe) -> node tests -> stop dev, in that order
+   so screenshots show clean demo data, exiting nonzero on any failure. The preview-gate tests start their own second `wrangler dev`
+   (own port and database, PREVIEW_KEY set) and stop it when they finish.
 1. `node --test tests/` against `wrangler dev` with fresh local D1 (migrate + seed): auth flow,
    ownership (user B cannot edit/delete A's profile or tour), private address absent from every
    non-owner response, contact hidden when anonymous, radius search correctness, tour alert
    matching (in-radius yes, out-of-radius no, genre filter), XSS escaping, CSRF/Origin rejection,
    word limits, embed URL allowlist, rate limit.
-2. Playwright smoke (desktop 1440 + mobile 390) over every page + axe-core: 0 violations.
+2. Playwright smoke (desktop 1440 + mobile 390) over every page + axe-core: 0 violations, plus a real JPEG uploaded through the actual
+   form that must render (naturalWidth > 0) on the card and the profile, and a check that placeholder initials fit their tiles.
 3. Screenshots reviewed (design critique pass).
 4. Deploy to workers.dev, remote D1 migrate + seed, rerun smoke against the preview URL.
 

@@ -5,3 +5,4 @@ data/raw/
 research/shots/
 qa/shots/
 seed/places.sql
+__pycache__/

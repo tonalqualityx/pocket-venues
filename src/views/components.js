@@ -54,10 +54,10 @@ export const genreChips = (genres, tone, max = 99) =>
 
 // ---- media ----
 export function artistMedia(a, cls = "") {
-  return a.image_id ? html`<div class="art art-photo ${cls}"><img src="/photo/${a.image_id}" alt="" width="400" height="400" loading="lazy" decoding="async"></div>` : artistArt(a.name, cls);
+  return a.image_key ? html`<div class="art art-photo ${cls}"><img src="/photo/${a.image_key}" alt="" width="400" height="400" loading="lazy" decoding="async"></div>` : artistArt(a.name, cls);
 }
 export function venueMedia(v, cls = "") {
-  return v.image_id ? html`<div class="art art-photo art-photo-v ${cls}"><img src="/photo/${v.image_id}" alt="" width="400" height="300" loading="lazy" decoding="async"></div>` : venueArt(v.name, v.type, cls);
+  return v.image_key ? html`<div class="art art-photo art-photo-v ${cls}"><img src="/photo/${v.image_key}" alt="" width="400" height="300" loading="lazy" decoding="async"></div>` : venueArt(v.name, v.type, cls);
 }
 
 const firstSentence = (s, n = 150) => {

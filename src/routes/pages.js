@@ -5,6 +5,9 @@ import { REPORT_REASONS, label } from "../lib/options.js";
 import { page, notFound } from "../views/layout.js";
 import { icon, csrfInput, emptyState } from "../views/components.js";
 import { mutation, requireUser, idParam } from "./util.js";
+import { gateOn } from "../lib/gate.js";
+import { pagination } from "../views/components.js";
+import { fmtRange } from "../lib/dates.js";
 
 const ext = (href, text) => html`<a href="${href}" rel="nofollow noopener" target="_blank">${text}${icon("external", "icon-inline")}</a>`;
 
@@ -107,36 +110,70 @@ export async function faqPage(ctx) {
 }
 
 export async function robots(ctx) {
-  return new Response("User-agent: *\nDisallow: /dashboard\nDisallow: /admin\nDisallow: /api\nDisallow: /hello\nDisallow: /auth\n", { headers: { "Content-Type": "text/plain" } });
+  // On a private preview nothing is for crawlers.
+  const text = gateOn(ctx.env) ? "User-agent: *\nDisallow: /\n" : "User-agent: *\nDisallow: /dashboard\nDisallow: /admin\nDisallow: /api\nDisallow: /hello\nDisallow: /auth\nDisallow: /report\n";
+  return new Response(text, { headers: { "Content-Type": "text/plain" } });
 }
 
 // ---------------- admin ----------------
+const REPORTS_PER_PAGE = 25;
+
 function requireAdmin(ctx) {
   if (!ctx.user || !ctx.user.is_admin) return false;
   return true;
 }
 
+function parseSnapshot(s) {
+  try {
+    const v = JSON.parse(s || "null");
+    return v && typeof v === "object" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+const profileLink = (p) => (p && p.slug ? html`<a href="/${p.type === "artist" ? "a" : "v"}/${p.slug}">${p.name}</a>` : html`${p?.name || "a deleted profile"}`);
+
+/** What the report was about, as it stood when it was filed. */
+function snapshotView(x) {
+  const sn = parseSnapshot(x.snapshot);
+  if (!sn) return x.details ? "" : html`<p class="muted small">No snapshot was saved for this older report.</p>`;
+  if (sn.kind === "hello") {
+    return html`<div class="report-snap"><p class="small muted">The hello, as it was reported${sn.sent_at ? ` (sent ${String(sn.sent_at).slice(0, 10)}, ${sn.status})` : ""}</p>
+      <p class="hello-note">${sn.note}</p>
+      ${sn.date_from ? html`<p class="small">${icon("calendar")} ${fmtRange(sn.date_from, sn.date_to || sn.date_from)}</p>` : ""}
+      <p class="small">From: ${profileLink({ ...sn.sender })} (${sn.sender?.type}) to ${profileLink({ ...sn.recipient })} (${sn.recipient?.type})</p></div>`;
+  }
+  return html`<div class="report-snap"><p class="small muted">As it was when reported</p><p><strong>${sn.name}</strong>${sn.artist ? html` by ${sn.artist}` : ""}</p>${sn.text ? html`<p class="hello-note">${sn.text}</p>` : ""}</div>`;
+}
+
 export async function adminReports(ctx) {
   if (!requireAdmin(ctx)) return notFound(ctx);
+  const pageNo = Math.max(1, parseInt(ctx.url.searchParams.get("page"), 10) || 1);
+  const counts = await ctx.env.DB.prepare(`SELECT COUNT(*) AS total, SUM(resolved_at IS NULL) AS open FROM reports`).first();
+  const total = counts?.total || 0;
+  const pages = Math.max(1, Math.ceil(total / REPORTS_PER_PAGE));
+  const cur = Math.min(pageNo, pages);
   const r = await ctx.env.DB.prepare(
     `SELECT r.*, u.email AS reporter_email,
        CASE r.target_type WHEN 'artist' THEN (SELECT name FROM artists WHERE id = r.target_id) WHEN 'venue' THEN (SELECT name FROM venues WHERE id = r.target_id)
             WHEN 'tour' THEN (SELECT title FROM tours WHERE id = r.target_id) ELSE 'a hello' END AS target_name,
        CASE r.target_type WHEN 'artist' THEN (SELECT slug FROM artists WHERE id = r.target_id) WHEN 'venue' THEN (SELECT slug FROM venues WHERE id = r.target_id) ELSE NULL END AS target_slug
-     FROM reports r JOIN users u ON u.id = r.reporter_user_id ORDER BY (r.resolved_at IS NULL) DESC, r.created_at DESC LIMIT 100`
-  ).all();
-  const open = r.results.filter((x) => !x.resolved_at);
+     FROM reports r JOIN users u ON u.id = r.reporter_user_id ORDER BY (r.resolved_at IS NULL) DESC, r.created_at DESC, r.id DESC LIMIT ? OFFSET ?`
+  ).bind(REPORTS_PER_PAGE, (cur - 1) * REPORTS_PER_PAGE).all();
   const body = html`<section class="wrap section">
     <h1 class="h1">Reports</h1>
-    <p class="muted">${open.length} open. Hiding a profile removes it from search and public pages. The owner can still see it.</p>
+    <p class="muted">${counts?.open || 0} open of ${total}. Hiding a profile removes it from search and public pages. The owner can still see it.</p>
     ${r.results.length
       ? html`<div class="hello-list">${r.results.map((x) => html`<article class="hello-row ${x.resolved_at ? "hello-declined" : ""}">
           <div class="hello-head"><h2 class="hello-name">${x.target_type}: ${x.target_slug ? html`<a href="/${x.target_type === "artist" ? "a" : "v"}/${x.target_slug}">${x.target_name || "deleted"}</a>` : x.target_name || "deleted"}</h2><p class="muted small">${label(REPORT_REASONS, x.reason)} · reported by ${x.reporter_email} · ${x.created_at.slice(0, 10)}</p></div>
           ${x.details ? html`<p class="hello-note">${x.details}</p>` : ""}
+          ${snapshotView(x)}
           ${x.resolved_at ? html`<p class="muted small">Resolved ${x.resolved_at.slice(0, 10)}</p>` : html`<div class="hello-actions">
             ${["artist", "venue", "tour"].includes(x.target_type) ? html`<form class="inline" method="post" action="/admin/reports/${x.id}/hide">${csrfInput(ctx)}<button class="btn btn-danger" type="submit">Hide profile</button></form>` : ""}
+            ${x.target_type === "hello" && x.sender_id ? html`<form class="inline" method="post" action="/admin/reports/${x.id}/hide-sender">${csrfInput(ctx)}<button class="btn btn-danger" type="submit">Hide sender profile</button></form>` : ""}
             <form class="inline" method="post" action="/admin/reports/${x.id}/dismiss">${csrfInput(ctx)}<button class="btn btn-ghost" type="submit">Dismiss</button></form></div>`}
-        </article>`)}</div>`
+        </article>`)}</div>${pagination(new URLSearchParams(), cur, pages)}`
       : emptyState({ title: "No reports", text: "Nothing to look at. That is a good sign." })}
   </section>`;
   return page(ctx, { title: "Reports", body, noindex: true });
@@ -150,6 +187,19 @@ export async function adminHide(ctx) {
   if (!rep) return notFound(ctx);
   const table = { artist: "artists", venue: "venues", tour: "tours" }[rep.target_type];
   if (table) await ctx.env.DB.prepare(`UPDATE ${table} SET admin_hidden = 1 WHERE id = ?`).bind(rep.target_id).run();
+  await ctx.env.DB.prepare(`UPDATE reports SET resolved_at = ? WHERE id = ?`).bind(nowIso(), id).run();
+  return redirect("/admin/reports");
+}
+
+/** For a reported hello: hide the profile that sent it. The hello and the snapshot stay as evidence. */
+export async function adminHideSender(ctx) {
+  await mutation(ctx);
+  if (!requireAdmin(ctx)) return notFound(ctx);
+  const id = idParam(ctx.params.id);
+  const rep = id && (await ctx.env.DB.prepare(`SELECT * FROM reports WHERE id = ? AND target_type = 'hello' AND sender_id IS NOT NULL`).bind(id).first());
+  if (!rep) return notFound(ctx);
+  const table = { artist: "artists", venue: "venues" }[rep.sender_type];
+  if (table) await ctx.env.DB.prepare(`UPDATE ${table} SET admin_hidden = 1 WHERE id = ?`).bind(rep.sender_id).run();
   await ctx.env.DB.prepare(`UPDATE reports SET resolved_at = ? WHERE id = ?`).bind(nowIso(), id).run();
   return redirect("/admin/reports");
 }

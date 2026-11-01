@@ -1,6 +1,7 @@
 import { html, raw } from "../lib/html.js";
 import { GENRES, LINEUPS, SET_LENGTHS, ORIGINALS, ARTIST_PAY, TRAVEL, PA, CONTACT_METHODS, ACCENTS, VENUE_TYPES, CAPACITY, FORMATS, SOUND, OFFERS, VENUE_PAY, ALERT_RADII, DRAW, TOUR_NEEDS } from "../lib/options.js";
 import { parsePlaceText } from "../lib/geo.js";
+import { fmtRange } from "../lib/dates.js";
 import { page } from "./layout.js";
 import { textField, placeField, placeDatalist, textareaField, selectField, choiceGroup, checkField, errorSummary, csrfInput, genreOptions, artistCard, venueCard, icon, fieldShell } from "./components.js";
 
@@ -45,7 +46,7 @@ export function artistEditor(ctx, { row, values, errors = {}, then = "" }) {
   const v = { ...artistDefaults(), ...values };
   const editing = !!row;
   const pl = parsePlaceText(v.place);
-  const mock = { slug: "preview", name: v.name || "Your name", place_name: pl.name || "Your town", place_state: pl.state || "", genres: v.genres.length ? v.genres : ["Folk"], bio: v.bio || "A few words about your music show up here.", lineup: v.lineup, accent: v.accent, image_id: row?.image_id || null, on_tour: false, is_demo: false };
+  const mock = { slug: "preview", name: v.name || "Your name", place_name: pl.name || "Your town", place_state: pl.state || "", genres: v.genres.length ? v.genres : ["Folk"], bio: v.bio || "A few words about your music show up here.", lineup: v.lineup, accent: v.accent, image_key: row?.image_key || null, on_tour: false, is_demo: false };
   const body = html`<section class="wrap section">
     <p class="crumbs"><a href="/dashboard">Dashboard</a> / ${editing ? "Edit artist profile" : "New artist profile"}</p>
     <h1 class="h2">${editing ? `Edit ${row.name}` : "Make your artist profile"}</h1>
@@ -116,7 +117,7 @@ export function venueEditor(ctx, { row, values, errors = {} }) {
   const v = { ...venueDefaults(), ...values };
   const editing = !!row;
   const pl = parsePlaceText(v.place);
-  const mock = { slug: "preview", name: v.name || "Your space", place_name: pl.name || "Your town", place_state: pl.state || "", type: v.type, capacity: v.capacity, description: v.description || "A few words about your room show up here.", all_ages: !!v.all_ages, owner_name: ctx.user.display_name, image_id: row?.image_id || null, genres: v.genres };
+  const mock = { slug: "preview", name: v.name || "Your space", place_name: pl.name || "Your town", place_state: pl.state || "", type: v.type, capacity: v.capacity, description: v.description || "A few words about your room show up here.", all_ages: !!v.all_ages, owner_name: ctx.user.display_name, image_key: row?.image_key || null, genres: v.genres };
   const body = html`<section class="wrap section">
     <p class="crumbs"><a href="/dashboard">Dashboard</a> / ${editing ? "Edit venue" : "New venue"}</p>
     <h1 class="h2">${editing ? `Edit ${row.name}` : "Tell us about your space"}</h1>
@@ -169,6 +170,15 @@ export function venueEditor(ctx, { row, values, errors = {} }) {
 // ---------------- tour ----------------
 export function stopRow(i, s = {}, errors = {}) {
   const p = (k) => `s${i}_${k}`;
+  if (s.past) {
+    // A stop that has already happened is part of the record. It stays as it is and cannot be edited.
+    return html`<fieldset class="stop-row stop-past" data-stop>
+      <legend class="label">Stop ${i + 1}</legend>
+      <input type="hidden" name="${p("id")}" value="${s.id}">
+      <p class="with-icon">${icon("calendar")}<span><strong>${s.place}</strong>, ${fmtRange(s.from, s.to)}</span></p>
+      <p class="hint">This stop has passed, so it stays as it was.</p>
+    </fieldset>`;
+  }
   return html`<fieldset class="stop-row" data-stop>
     <legend class="label">Stop ${i + 1}</legend>
     ${s.id ? html`<input type="hidden" name="${p("id")}" value="${s.id}">` : ""}
@@ -204,7 +214,7 @@ export function tourEditor(ctx, { row, values, stops, artists, artist, errors = 
         choiceGroup({ name: "ask_pay", legend: "What you hope for", options: ARTIST_PAY, value: v.ask_pay, tone: "tone-artist" }),
         choiceGroup({ name: "needs", legend: "What you need", options: TOUR_NEEDS, value: v.needs, type: "checkbox", tone: "tone-artist" }),
       )}
-      ${section("The stops", "Add at least two. Leave extra rows empty. Only future dates show.",
+      ${section("The stops", "Add at least two. Each stop can last up to 14 days and can be up to 18 months ahead. Leave extra rows empty. Only future dates show.",
         errors.stops ? html`<p class="error">${icon("flag")}<span>${errors.stops}</span></p>` : "",
         html`<div class="stops" data-stops>${Array.from({ length: n }, (_, i) => stopRow(i, stops[i] || {}, errors))}</div>`,
         html`<p><button class="btn btn-ghost" type="submit" name="more" value="1" data-add-stop>${icon("plus")}Save and add more stops</button></p>`,

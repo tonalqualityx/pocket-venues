@@ -77,6 +77,7 @@ ${noindex ? raw('<meta name="robots" content="noindex">') : ""}
 <body class="${bodyClass} ${accent ? "accent-" + accent : ""}">
 ${spriteSheet()}
 <a class="skip" href="#main">Skip to content</a>
+${String(ctx.env.DEMO_MODE) === "true" ? html`<div class="proto-banner" role="note"><p>Prototype. Everything here is made up. Please don't enter real details.</p></div>` : ""}
 <header class="site-header">
   <div class="wrap header-row">
     <a class="brand" href="/">${LOGO}<span class="brand-name">Pocket Venues</span></a>

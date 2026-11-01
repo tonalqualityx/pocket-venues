@@ -8,6 +8,7 @@
     "reset": "bash scripts/dev-reset.sh",
     "dev": "wrangler dev --compatibility-date 2026-07-08 --port 8787 --ip 127.0.0.1 --test-scheduled",
     "test": "node --test tests/",
-    "smoke": "/home/mike/Documents/Wright/.venv-qa/bin/python tests/browser/smoke.py"
+    "smoke": "/home/mike/Documents/Wright/.venv-qa/bin/python tests/browser/smoke.py",
+    "qa": "bash scripts/qa.sh"
   }
 }

@@ -1,4 +1,6 @@
 -- Pocket Venues schema (D1 / SQLite). Dates are ISO strings (UTC) unless noted.
+-- Rows that other records point at without a foreign key (hellos, reports) use AUTOINCREMENT, so a deleted
+-- profile's id is never handed to a new profile. Not deployed anywhere yet, so this migration was edited in place.
 
 CREATE TABLE places (
   id INTEGER PRIMARY KEY,
@@ -51,7 +53,7 @@ CREATE TABLE rate_limits (
 );
 
 CREATE TABLE images (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   content_type TEXT NOT NULL,
   data BLOB NOT NULL,
@@ -59,7 +61,7 @@ CREATE TABLE images (
 );
 
 CREATE TABLE artists (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   slug TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
@@ -93,7 +95,7 @@ CREATE INDEX idx_artists_user ON artists(user_id);
 CREATE INDEX idx_artists_place ON artists(place_id);
 
 CREATE TABLE venues (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   slug TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
@@ -127,7 +129,7 @@ CREATE INDEX idx_venues_user ON venues(user_id);
 CREATE INDEX idx_venues_place ON venues(place_id);
 
 CREATE TABLE tours (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   artist_id INTEGER NOT NULL REFERENCES artists(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   notes TEXT NOT NULL DEFAULT '',
@@ -144,7 +146,7 @@ CREATE TABLE tours (
 CREATE INDEX idx_tours_artist ON tours(artist_id);
 
 CREATE TABLE tour_stops (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   tour_id INTEGER NOT NULL REFERENCES tours(id) ON DELETE CASCADE,
   place_id INTEGER NOT NULL REFERENCES places(id),
   date_from TEXT NOT NULL,                        -- YYYY-MM-DD
@@ -179,7 +181,7 @@ CREATE TABLE alert_mutes (
 );
 
 CREATE TABLE hellos (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   from_type TEXT NOT NULL,                        -- artist | venue
   from_id INTEGER NOT NULL,
   from_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -205,7 +207,7 @@ CREATE TABLE blocks (
 );
 
 CREATE TABLE reports (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   reporter_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   target_type TEXT NOT NULL,                      -- artist | venue | tour | hello
   target_id INTEGER NOT NULL,

@@ -1,7 +1,7 @@
 import { html, raw } from "../lib/html.js";
 import { redirect } from "../lib/http.js";
 import { nowIso, fmtRange, weekStart, fmtDay, today } from "../lib/dates.js";
-import { computeAlerts, alertFeed } from "../lib/alerts.js";
+import { computeAlerts, alertFeed, groupByTour } from "../lib/alerts.js";
 import { label, LINEUPS, VENUE_TYPES, DRAW, TOUR_NEEDS, ARTIST_PAY } from "../lib/options.js";
 import { myArtists, myVenues, upcomingTours, ownedVenue } from "../lib/queries.js";
 import { wordCount } from "../lib/validate.js";
@@ -109,11 +109,13 @@ export async function venuePause(ctx) {
   if (!v) return notFound(ctx);
   const paused = form.get("paused") === "1" ? 1 : 0;
   await ctx.env.DB.prepare(`UPDATE venues SET alerts_paused = ?, updated_at = ? WHERE id = ? AND user_id = ?`).bind(paused, nowIso(), v.id, ctx.user.id).run();
-  if (!paused && v.alerts_on) await computeAlerts(ctx.env, { venueId: v.id });
+  await computeAlerts(ctx.env, { venueId: v.id });
   return redirect(`/dashboard?profile=v:${v.id}&notice=${paused ? "paused" : "resumed"}`);
 }
 
 // ---------------- alerts ----------------
+const ALERT_PAGE = 20; // tour cards per page
+
 export async function alertsPage(ctx) {
   requireUser(ctx);
   const venues = await myVenues(ctx.env, ctx.user.id);
@@ -126,27 +128,39 @@ export async function alertsPage(ctx) {
       .bind(nowIso(), ctx.user.id, ...(pick ? [pick.id] : [])).run();
   }
 
+  // One card per artist tour, with the stops near your space(s) listed inside. 20 at a time.
+  const all = groupByTour(feed);
+  const limit = Math.min(Math.max(parseInt(ctx.url.searchParams.get("limit"), 10) || ALERT_PAGE, ALERT_PAGE), 400);
+  const groups = all.slice(0, limit);
   const weeks = new Map();
-  for (const a of feed) {
-    const k = weekStart(a.date_from);
+  for (const g of groups) {
+    const k = weekStart(g.date_from);
     if (!weeks.has(k)) weeks.set(k, []);
-    weeks.get(k).push(a);
+    weeks.get(k).push(g);
   }
   const t0 = weekStart(today());
-  const row = (a) => html`<article class="alert-row ${a.seen_at ? "" : "is-new"}">
-    <div class="alert-art">${artistArt(a.artist_name)}</div>
+  const venueParam = pick ? html`<input type="hidden" name="venue" value="${pick.id}">` : "";
+  const STOP_SHOWN = 4;
+  const row = (g) => {
+    const first = g.stops[0];
+    const rest = g.stops.length - STOP_SHOWN;
+    return html`<article class="alert-row ${g.unseen ? "is-new" : ""}">
+    <div class="alert-art">${artistArt(g.artist_name)}</div>
     <div class="alert-main">
-      <h3 class="alert-title"><a href="/a/${a.artist_slug}">${a.artist_name}</a>${a.seen_at ? "" : html` <span class="badge badge-tour">New</span>`}${a.artist_demo ? html` ${demoBadge()}` : ""}</h3>
-      <p class="alert-line">Near <strong>${a.stop_place}, ${a.stop_state}</strong> · ${fmtRange(a.date_from, a.date_to)} · ${a.distance_mi} mi from ${a.venue_name}</p>
-      <p class="alert-sub muted"><a href="/t/${a.tour_id}">${a.tour_title}</a> · ${label(DRAW, a.draw)} · ${label(LINEUPS, a.ask_lineup)}${a.needs.length ? ` · needs ${a.needs.map((n) => label(TOUR_NEEDS, n).toLowerCase()).join(", ")}` : ""}</p>
-      ${genreChips(a.genres, "artist", 3)}
+      <h3 class="alert-title"><a href="/a/${g.artist_slug}">${g.artist_name}</a>${g.unseen ? html` <span class="badge badge-tour">New</span>` : ""}${g.artist_demo ? html` ${demoBadge()}` : ""}</h3>
+      <p class="alert-sub muted"><a href="/t/${g.tour_id}">${g.tour_title}</a> · ${label(DRAW, g.draw)} · ${label(LINEUPS, g.ask_lineup)}${g.needs.length ? ` · needs ${g.needs.map((n) => label(TOUR_NEEDS, n).toLowerCase()).join(", ")}` : ""}</p>
+      <ul class="alert-stops">${g.stops.slice(0, STOP_SHOWN).map((a) => html`<li>Near <strong>${a.stop_place}, ${a.stop_state}</strong> · ${fmtRange(a.date_from, a.date_to)} · ${a.distance_mi} mi from ${a.venue_name}</li>`)}${rest > 0 ? html`<li class="muted">and ${rest} more ${rest === 1 ? "stop" : "stops"} near you</li>` : ""}</ul>
+      ${genreChips(g.genres, "artist", 3)}
     </div>
     <div class="alert-actions">
-      ${a.responded_at ? html`<span class="badge badge-live">${icon("check")}You said hello</span>` : html`<a class="btn btn-primary btn-pine" href="/hello/new?to=a:${a.artist_slug}&amp;from=v:${a.venue_slug}&amp;alert=${a.id}">Interested</a>`}
-      <form method="post" action="/dashboard/alerts/${a.id}/dismiss" class="inline">${csrfInput(ctx)}<button class="btn btn-ghost" type="submit">Not this time</button></form>
-      <form method="post" action="/dashboard/alerts/${a.id}/mute" class="inline">${csrfInput(ctx)}<button class="btn btn-link" type="submit">Mute ${a.artist_name}</button></form>
+      ${g.responded ? html`<span class="badge badge-live">${icon("check")}You said hello</span>` : html`<a class="btn btn-primary btn-pine" href="/hello/new?to=a:${g.artist_slug}&amp;from=v:${first.venue_slug}&amp;alert=${first.id}">Interested</a>`}
+      <form method="post" action="/dashboard/alerts/${first.id}/dismiss" class="inline">${csrfInput(ctx)}${venueParam}<button class="btn btn-ghost" type="submit">Not this time</button></form>
+      <form method="post" action="/dashboard/alerts/${first.id}/mute" class="inline">${csrfInput(ctx)}${venueParam}<button class="btn btn-link" type="submit">Mute ${g.artist_name}</button></form>
     </div>
   </article>`;
+  };
+
+  const more = all.length > limit ? html`<p class="alert-more"><a class="btn btn-ghost" href="/dashboard/alerts?${pick ? `venue=${pick.id}&amp;` : ""}limit=${limit + ALERT_PAGE}">Show ${Math.min(ALERT_PAGE, all.length - limit)} more</a> <span class="muted small">Showing ${limit} of ${all.length}</span></p>` : "";
 
   const body = html`<section class="wrap section">
     <h1 class="h1">Touring alerts</h1>
@@ -156,8 +170,8 @@ export async function alertsPage(ctx) {
       ? html`<ul class="alert-settings">${alertVenues.map((v) => html`<li><span><strong>${v.name}</strong> · ${v.alerts_paused ? "paused" : "on"} · within ${v.alert_radius} miles${v.alert_genres.length ? ` · ${v.alert_genres.slice(0, 3).join(", ")}${v.alert_genres.length > 3 ? " +" + (v.alert_genres.length - 3) : ""}` : " · all genres"}</span>
           <span class="alert-set-actions"><form class="inline" method="post" action="/dashboard/venues/${v.id}/pause">${csrfInput(ctx)}<input type="hidden" name="paused" value="${v.alerts_paused ? "0" : "1"}"><button class="btn btn-link" type="submit">${v.alerts_paused ? "Resume" : "Pause"}</button></form><a class="btn btn-link" href="/dashboard/venues/${v.id}/edit#alerts">Settings</a></span></li>`)}</ul>`
       : html`<div class="coach">${icon("bell")}<div><h2 class="h4">Get notified when artists pass near you</h2><p>Turn on touring alerts for a space and we will tell you when someone is on the road nearby. You pick the distance and genres.</p>${venues.length ? html`<p><a class="btn btn-primary btn-pine" href="/dashboard/venues/${venues[0].id}/edit#alerts">Turn on alerts</a></p>` : html`<p><a class="btn btn-primary btn-pine" href="/dashboard/venues/new">List your space first</a></p>`}</div></div>`}
-    ${feed.length
-      ? [...weeks.entries()].map(([k, items]) => html`<section class="alert-week" aria-labelledby="w-${k}"><h2 class="h4 week-h" id="w-${k}">${k === t0 ? "This week" : `Week of ${fmtDay(k)}`}</h2>${items.map(row)}</section>`)
+    ${groups.length
+      ? html`${[...weeks.entries()].map(([k, items]) => html`<section class="alert-week" aria-labelledby="w-${k}"><h2 class="h4 week-h" id="w-${k}">${k === t0 ? "This week" : `Week of ${fmtDay(k)}`}</h2>${items.map(row)}</section>`)}${more}`
       : alertVenues.length
         ? emptyState({ title: "No one is passing through yet", text: "Artists post their routes here. When someone plans a stop near you, it shows up in this list and in a daily email." })
         : ""}
@@ -166,23 +180,36 @@ export async function alertsPage(ctx) {
 }
 
 async function ownedAlert(ctx, id) {
-  return ctx.env.DB.prepare(`SELECT al.id, al.venue_id, al.artist_id FROM tour_alerts al JOIN venues v ON v.id = al.venue_id WHERE al.id = ? AND v.user_id = ?`).bind(id, ctx.user.id).first();
+  return ctx.env.DB.prepare(`SELECT al.id, al.venue_id, al.artist_id, al.tour_id FROM tour_alerts al JOIN venues v ON v.id = al.venue_id WHERE al.id = ? AND v.user_id = ?`).bind(id, ctx.user.id).first();
 }
 
+/** The venues an action on a card covers: the one the page was filtered to, else all of the owner's. */
+async function scopeVenueIds(ctx, form) {
+  const want = idParam(form.get("venue"));
+  const mine = await ctx.env.DB.prepare(`SELECT id FROM venues WHERE user_id = ?`).bind(ctx.user.id).all();
+  const ids = mine.results.map((x) => x.id);
+  return want && ids.includes(want) ? [want] : ids;
+}
+
+/** Not this time: dismisses the whole tour card, which can hold several stops. */
 export async function alertDismiss(ctx) {
-  await mutation(ctx);
+  const form = await mutation(ctx);
   const id = idParam(ctx.params.id);
   const al = id && (await ownedAlert(ctx, id));
   if (!al) return notFound(ctx);
-  await ctx.env.DB.prepare(`UPDATE tour_alerts SET dismissed_at = ? WHERE id = ?`).bind(nowIso(), al.id).run();
+  const venueIds = await scopeVenueIds(ctx, form);
+  await ctx.env.DB.prepare(`UPDATE tour_alerts SET dismissed_at = ? WHERE tour_id = ? AND dismissed_at IS NULL AND venue_id IN (${venueIds.map(() => "?").join(",")})`)
+    .bind(nowIso(), al.tour_id, ...venueIds).run();
   return redirect("/dashboard/alerts?notice=dismissed");
 }
 
+/** Mute an artist for the space(s) the card covers. */
 export async function alertMute(ctx) {
-  await mutation(ctx);
+  const form = await mutation(ctx);
   const id = idParam(ctx.params.id);
   const al = id && (await ownedAlert(ctx, id));
   if (!al) return notFound(ctx);
-  await ctx.env.DB.prepare(`INSERT OR IGNORE INTO alert_mutes (venue_id, artist_id, created_at) VALUES (?,?,?)`).bind(al.venue_id, al.artist_id, nowIso()).run();
+  const venueIds = await scopeVenueIds(ctx, form);
+  await ctx.env.DB.batch(venueIds.map((vid) => ctx.env.DB.prepare(`INSERT OR IGNORE INTO alert_mutes (venue_id, artist_id, created_at) VALUES (?,?,?)`).bind(vid, al.artist_id, nowIso())));
   return redirect("/dashboard/alerts?notice=muted");
 }

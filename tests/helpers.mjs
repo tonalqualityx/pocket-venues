@@ -224,12 +224,23 @@ export async function createTour(c, artistId, { title = "Test Tour " + rnd(4), s
 
 // ---- local DB (read-only checks, and the cron test) ----
 export function sql(query) {
-  const out = execFileSync(
-    "wrangler",
-    ["--config", join(ROOT, "wrangler.jsonc"), "d1", "execute", "pocket-venues", "--local", "--persist-to", join(ROOT, ".wrangler/state"), "--json", "--command", query],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NO_COLOR: "1" } }
-  );
-  return JSON.parse(out)[0].results;
+  // A second process reads the same SQLite files the dev server writes, so a busy lock is normal. Retry a few times.
+  let last;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try {
+      const out = execFileSync(
+        "wrangler",
+        ["--config", join(ROOT, "wrangler.jsonc"), "d1", "execute", "pocket-venues", "--local", "--persist-to", join(ROOT, ".wrangler/state"), "--json", "--command", query],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NO_COLOR: "1" } }
+      );
+      return JSON.parse(out)[0].results;
+    } catch (e) {
+      last = e;
+      if (!/SQLITE_BUSY|locked/i.test(String(e.stderr || "") + String(e.stdout || ""))) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
+    }
+  }
+  throw last;
 }
 
 export const future = (days) => {

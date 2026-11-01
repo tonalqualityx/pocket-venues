@@ -174,14 +174,15 @@ export async function artistsPage(ctx) {
 }
 
 // ---- passing through ----
-function stopCard(s) {
+function stopCard(s, more = 0) {
   return html`<article class="stopcard">
     <div class="stopcard-date"><span class="sd-month">${fmtDay(s.date_from).split(" ")[0]}</span><span class="sd-day">${fmtDay(s.date_from).split(" ")[1]}</span>${s.date_to !== s.date_from ? html`<span class="sd-to">to ${fmtDay(s.date_to)}</span>` : ""}</div>
-    <div class="stopcard-art">${s.image_id ? html`<div class="art art-photo"><img src="/photo/${s.image_id}" alt="" width="96" height="96" loading="lazy"></div>` : artistArt(s.name)}</div>
+    <div class="stopcard-art">${s.image_key ? html`<div class="art art-photo"><img src="/photo/${s.image_key}" alt="" width="96" height="96" loading="lazy"></div>` : artistArt(s.name)}</div>
     <div class="stopcard-body">
       <h3 class="card-title"><a class="card-link" href="/t/${s.tour_id}">${s.name}</a></h3>
       <p class="card-meta">${icon("pin")}${s.place_name}, ${s.place_state} · ${s.distance} mi away${s.flexible ? " · dates flexible" : ""}</p>
       <p class="card-meta">${s.tour_title}</p>
+      ${more > 0 ? html`<p class="card-meta stop-more">and ${more} more ${more === 1 ? "stop" : "stops"}</p>` : ""}
       ${genreChips(s.genres, "artist", 3)}
     </div>
   </article>`;
@@ -213,7 +214,7 @@ export async function passingPage(ctx) {
         <div class="results">
           ${headline("passing", res.total, radius, c)}
           <p class="muted small">Soonest first. Only future dates show.</p>
-          ${res.items.length ? html`<div class="stopgrid">${res.items.map(stopCard)}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("passing", ctx, c, radius)}
+          ${res.items.length ? html`<div class="stopgrid">${res.items.map((s) => stopCard(s))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("passing", ctx, c, radius)}
         </div>
       </div>
     </form>
@@ -230,6 +231,13 @@ export async function homePage(ctx) {
     searchArtists(ctx.env, c, { radius: 100, page: 1, genres: [] }),
     searchStops(ctx.env, c, { radius: 250, page: 1, genres: [] }),
   ]);
+  // One card per artist: the soonest stop, and how many more are coming. Up to three different artists.
+  const byArtist = new Map();
+  for (const st of stops.items) {
+    if (!byArtist.has(st.artist_id)) byArtist.set(st.artist_id, { first: st, more: 0 });
+    else byArtist.get(st.artist_id).more++;
+  }
+  const soon = [...byArtist.values()].slice(0, 3);
   const newest = (a) => a.slice().sort((x, y) => String(y.created_at).localeCompare(String(x.created_at))).slice(0, 4);
   const body = html`
   <section class="hero">
@@ -288,10 +296,10 @@ export async function homePage(ctx) {
     </div>
   </section>
 
-  ${stops.items.length
+  ${soon.length
     ? html`<section class="band band-marigold" aria-labelledby="pt-h"><div class="wrap">
         <div class="band-head"><h2 class="h2" id="pt-h">${icon("calendar")}Passing through soon</h2><a class="link-strong" href="/passing-through">See all dates</a></div>
-        <div class="stopgrid stopgrid-3">${stops.items.slice(0, 3).map(stopCard)}</div>
+        <div class="stopgrid stopgrid-3">${soon.map((x) => stopCard(x.first, x.more))}</div>
       </div></section>`
     : ""}
 

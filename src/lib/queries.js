@@ -11,8 +11,10 @@ const V_PUBLIC = `v.id, v.user_id, v.slug, v.name, v.image_id, v.type, v.capacit
   v.payment, v.all_ages, v.access_note, v.place_id, v.alerts_on, v.status, v.admin_hidden, v.is_demo, v.created_at`;
 const A_JOIN = `FROM artists a JOIN places p ON p.id = a.place_id JOIN users u ON u.id = a.user_id`;
 const V_JOIN = `FROM venues v JOIN places p ON p.id = v.place_id JOIN users u ON u.id = v.user_id`;
-const A_EXTRA = `, p.name AS place_name, p.state AS place_state, p.lat AS lat, p.lng AS lng, u.display_name AS owner_name, u.verified_at AS owner_verified, u.created_at AS member_since`;
-const V_EXTRA = A_EXTRA;
+const PLACE_OWNER = `, p.name AS place_name, p.state AS place_state, p.lat AS lat, p.lng AS lng, u.display_name AS owner_name, u.verified_at AS owner_verified, u.created_at AS member_since`;
+// Photos are addressed by a random key, never by the sequential id.
+const A_EXTRA = `${PLACE_OWNER}, (SELECT key FROM images WHERE id = a.image_id) AS image_key`;
+const V_EXTRA = `${PLACE_OWNER}, (SELECT key FROM images WHERE id = v.image_id) AS image_key`;
 const ON_TOUR = `EXISTS (SELECT 1 FROM tours t JOIN tour_stops s ON s.tour_id = t.id WHERE t.artist_id = a.id AND t.status = 'live' AND t.admin_hidden = 0 AND s.date_to >= ?)`;
 
 export const isVisible = (r) => !!r && r.status === "active" && !r.admin_hidden;
@@ -125,7 +127,7 @@ export async function searchStops(env, c, f) {
   binds.push(...genreBinds(f.genres));
   const r = await env.DB.prepare(
     `SELECT s.id AS stop_id, s.date_from, s.date_to, s.flexible, p.name AS place_name, p.state AS place_state, p.lat, p.lng,
-            t.id AS tour_id, t.title AS tour_title, a.id AS artist_id, a.slug, a.name, a.genres, a.image_id, a.lineup, a.is_demo
+            t.id AS tour_id, t.title AS tour_title, a.id AS artist_id, a.slug, a.name, a.genres, (SELECT key FROM images WHERE id = a.image_id) AS image_key, a.lineup, a.is_demo
      FROM tour_stops s JOIN tours t ON t.id = s.tour_id JOIN artists a ON a.id = t.artist_id JOIN places p ON p.id = s.place_id
      WHERE ${where.join(" AND ")} ${extra} ORDER BY s.date_from, s.id`
   ).bind(...binds).all();

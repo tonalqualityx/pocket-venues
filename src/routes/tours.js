@@ -1,7 +1,7 @@
 import { redirect } from "../lib/http.js";
 import { Fields } from "../lib/validate.js";
 import { resolvePlace } from "../lib/geo.js";
-import { nowIso, today } from "../lib/dates.js";
+import { nowIso, today, isDate, addMonths, daysBetween, STOP_MAX_MONTHS, STOP_MAX_DAYS } from "../lib/dates.js";
 import { computeAlerts } from "../lib/alerts.js";
 import { LINEUPS, SET_LENGTHS, ARTIST_PAY, DRAW, TOUR_NEEDS } from "../lib/options.js";
 import { myArtists, ownedArtist, shape, stopsForTour } from "../lib/queries.js";
@@ -40,7 +40,11 @@ function readStopRows(f, form) {
   return { n, rows };
 }
 
-async function parseTour(ctx, form, existingStopIds = new Set()) {
+/**
+ * Read and validate a tour form. `existing` is a Map of the tour's saved stops (id -> row).
+ * Saved stops whose end date has passed are read-only: whatever the form says, they stay as they are.
+ */
+async function parseTour(ctx, form, existing = new Map()) {
   const f = new Fields(form);
   const title = f.text("title", { label: "a tour name", min: 2, max: 80, required: true });
   const notes = f.text("notes", { label: "the notes", max: 500, multiline: true });
@@ -52,26 +56,43 @@ async function parseTour(ctx, form, existingStopIds = new Set()) {
   const status = f.choice("status", { live: 1, hidden: 1 }, "live");
   const { n, rows } = readStopRows(f, form);
   const t0 = today();
+  const latest = addMonths(t0, STOP_MAX_MONTHS);
   const stops = [];
+  const seen = new Set();
   for (const r of rows) {
     const k = (x) => `s${r.i}_${x}`;
+    const saved = r.id ? existing.get(r.id) : null;
+    if (saved && saved.date_to < t0) {
+      // Past stop: untouched, never revalidated, never dropped by editing the form.
+      if (!seen.has(saved.id)) stops.push({ ...r, locked: true, saved });
+      seen.add(saved.id);
+      continue;
+    }
     const place = r.place ? await resolvePlace(ctx.env, r.place) : null;
     if (!r.place) f.fail(k("place"), `Stop ${r.i + 1} needs a town.`);
     else if (!place) f.fail(k("place"), `Stop ${r.i + 1}: we could not find that town. Pick from the list.`);
-    const from = /^\d{4}-\d{2}-\d{2}$/.test(r.from) ? r.from : null;
-    const to = /^\d{4}-\d{2}-\d{2}$/.test(r.to) ? r.to : from;
-    if (!from) f.fail(k("from"), `Stop ${r.i + 1} needs a start date.`);
+    const from = isDate(r.from) ? r.from : null;
+    const to = r.to ? (isDate(r.to) ? r.to : null) : from;
+    if (!r.from) f.fail(k("from"), `Stop ${r.i + 1} needs a start date.`);
+    else if (!from) f.fail(k("from"), `Stop ${r.i + 1}: that start date does not look right.`);
+    else if (!to) f.fail(k("to"), `Stop ${r.i + 1}: that end date does not look right.`);
     else if (to < from) f.fail(k("to"), `Stop ${r.i + 1}: the end date is before the start date.`);
-    else if (to < t0 && !(r.id && existingStopIds.has(r.id))) f.fail(k("from"), `Stop ${r.i + 1}: that date has passed.`);
+    else if (from < t0) f.fail(k("from"), `Stop ${r.i + 1}: that date has passed.`);
+    else if (to > latest) f.fail(k("to"), `Stop ${r.i + 1}: dates can be at most ${STOP_MAX_MONTHS} months ahead.`);
+    else if (daysBetween(from, to) > STOP_MAX_DAYS) f.fail(k("to"), `Stop ${r.i + 1}: a stop can last at most ${STOP_MAX_DAYS} days. Add another stop for a longer stay.`);
+    if (saved) seen.add(saved.id);
     stops.push({ ...r, placeRow: place, from, to });
   }
-  if (stops.length < 2) f.fail("stops", "Add at least two stops. A tour needs somewhere to start and somewhere to go.");
-  if (stops.length > MAX_STOPS) f.fail("stops", `A tour can have up to ${MAX_STOPS} stops.`);
+  const pastUnsent = [...existing.values()].filter((x) => x.date_to < t0 && !seen.has(x.id)).length;
+  if (stops.length + pastUnsent < 2) f.fail("stops", "Add at least two stops. A tour needs somewhere to start and somewhere to go.");
+  if (stops.length + pastUnsent > MAX_STOPS) f.fail("stops", `A tour can have up to ${MAX_STOPS} stops.`);
   return { f, n, stops, row: { title, notes, draw, ask_lineup, ask_set_length, ask_pay, needs: JSON.stringify(needs), status } };
 }
 
-const stopViews = (stops) => stops.map((s) => ({ id: s.id, place: s.place, from: s.from || s.rawFrom, to: s.to, flex: s.flex }));
-const rawStopViews = (rows) => rows.map((r) => ({ id: r.id, place: r.place, from: r.from, to: r.to, flex: r.flex }));
+const rawStopViews = (rows, existing = new Map()) => rows.map((r) => {
+  const saved = r.id ? existing.get(r.id) : null;
+  return saved && saved.date_to < today() ? { id: saved.id, past: true, place: `${saved.place_name}, ${saved.place_state}`, from: saved.date_from, to: saved.date_to, flex: !!saved.flexible } : { id: r.id, place: r.place, from: r.from, to: r.to, flex: r.flex };
+});
 
 export async function tourCreate(ctx) {
   const form = await mutation(ctx);
@@ -100,7 +121,8 @@ export async function tourEditPage(ctx) {
   const t = id && (await ownedTour(ctx.env, id, ctx.user.id));
   if (!t) return notFound(ctx);
   const artist = await ownedArtist(ctx.env, t.artist_id, ctx.user.id);
-  const stops = (await stopsForTour(ctx.env, t.id)).map((s) => ({ id: s.id, place: `${s.place_name}, ${s.place_state}`, from: s.date_from, to: s.date_to, flex: !!s.flexible }));
+  const t0 = today();
+  const stops = (await stopsForTour(ctx.env, t.id)).map((s) => ({ id: s.id, past: s.date_to < t0, place: `${s.place_name}, ${s.place_state}`, from: s.date_from, to: s.date_to, flex: !!s.flexible }));
   const rows = Math.min(Math.max(parseInt(ctx.url.searchParams.get("rows"), 10) || 0, stops.length + 1, 4), 40);
   return tourEditor(ctx, { row: t, values: tourValues(t), stops, artists: [artist], artist, rows });
 }
@@ -113,22 +135,24 @@ export async function tourUpdate(ctx) {
   const artist = await ownedArtist(ctx.env, t.artist_id, ctx.user.id);
   const existing = await stopsForTour(ctx.env, t.id);
   const existingMap = new Map(existing.map((s) => [s.id, s]));
-  const { f, n, stops, row } = await parseTour(ctx, form, new Set(existingMap.keys()));
+  const { f, n, stops, row } = await parseTour(ctx, form, existingMap);
   if (!f.ok) {
-    return tourEditor(ctx, { row: t, values: { ...f.values, artist: String(artist.id), needs: f.values.needs || [] }, stops: rawStopViews(readStopRows(f, form).rows), artists: [artist], artist, errors: f.errors, rows: n });
+    return tourEditor(ctx, { row: t, values: { ...f.values, artist: String(artist.id), needs: f.values.needs || [] }, stops: rawStopViews(readStopRows(f, form).rows, existingMap), artists: [artist], artist, errors: f.errors, rows: n });
   }
   const keep = new Set();
   const stmts = [
     ctx.env.DB.prepare(`UPDATE tours SET title=?, notes=?, draw=?, ask_lineup=?, ask_set_length=?, ask_pay=?, needs=?, status=?, updated_at=? WHERE id = ?`)
       .bind(row.title, row.notes, row.draw, row.ask_lineup, row.ask_set_length, row.ask_pay, row.needs, row.status, nowIso(), t.id),
   ];
+  // Past stops always stay, exactly as saved.
+  for (const old of existing) if (old.date_to < today()) keep.add(old.id);
   stops.forEach((s, i) => {
+    if (s.locked) return;
     const old = s.id && existingMap.get(s.id);
     if (old) {
       keep.add(old.id);
-      const changed = old.place_id !== s.placeRow.id || old.date_from !== s.from || old.date_to !== s.to;
+      // Updated in place: the alert rows for this stop keep their id, so dismissed and emailed stay as they were.
       stmts.push(ctx.env.DB.prepare(`UPDATE tour_stops SET place_id=?, date_from=?, date_to=?, flexible=?, position=? WHERE id = ? AND tour_id = ?`).bind(s.placeRow.id, s.from, s.to, s.flex ? 1 : 0, i, old.id, t.id));
-      if (changed) stmts.push(ctx.env.DB.prepare(`DELETE FROM tour_alerts WHERE stop_id = ?`).bind(old.id));
     } else {
       stmts.push(ctx.env.DB.prepare(`INSERT INTO tour_stops (tour_id, place_id, date_from, date_to, flexible, position) VALUES (?,?,?,?,?,?)`).bind(t.id, s.placeRow.id, s.from, s.to, s.flex ? 1 : 0, i));
     }
@@ -157,6 +181,6 @@ export async function tourHide(ctx) {
   if (!t) return notFound(ctx);
   const status = form.get("status") === "live" ? "live" : "hidden";
   await ctx.env.DB.prepare(`UPDATE tours SET status = ?, updated_at = ? WHERE id = ?`).bind(status, nowIso(), t.id).run();
-  if (status === "live") await computeAlerts(ctx.env, { tourId: t.id });
+  await computeAlerts(ctx.env, { tourId: t.id });
   return redirect(`/dashboard?profile=a:${t.artist_id}&notice=${status === "live" ? "shown" : "hidden"}`);
 }

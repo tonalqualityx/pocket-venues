@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { newUser, createArtist, createVenue, createTour, future, sql, stripTags, rnd, BASE } from "./helpers.mjs";
 
 const rows = (html) => html.split('<article class="alert-row').slice(1).map((x) => stripTags(x.split("</article>")[0]));
-const feed = async (c, venue) => rows((await c.get(`/dashboard/alerts${venue ? "?venue=" + venue.id : ""}`)).text);
+// limit=400: the page shows 20 tour cards at a time, and earlier test runs leave many cards in the demo feed
+const feed = async (c, venue) => rows((await c.get(`/dashboard/alerts?${venue ? "venue=" + venue.id + "&" : ""}limit=400`)).text);
 const has = (list, s) => list.some((r) => r.includes(s));
 
 async function setVenue(c, v, over) {
@@ -12,12 +13,18 @@ async function setVenue(c, v, over) {
 }
 
 test("tour alerts: radius, genre filter, muted artist, paused venue, venue with alerts off", async () => {
-  const host = await newUser("alerthost");
   const player = await newUser("alertplayer");
   const tag = rnd(5);
 
+  // Each venue gets its own owner: one person may hold at most five venues.
   // The stop is Burlington, VT. Montpelier is about 38 miles away, Albany NY about 140.
-  const mk = (name, over) => createVenue(host, { name: `${name} ${tag}`, alert_radius: "50", ...over });
+  const hosts = new Map();
+  const mk = async (name, over) => {
+    const host = await newUser("alerthost");
+    const v = await createVenue(host, { name: `${name} ${tag}`, alert_radius: "50", ...over });
+    hosts.set(v.id, host);
+    return v;
+  };
   const inR = await mk("In Radius", { place: "Montpelier, VT", alerts_on: "1" });
   const tight = await mk("Tight Radius", { place: "Montpelier, VT", alerts_on: "1", alert_radius: "25" });
   const far = await mk("Far Away", { place: "Albany, NY", alerts_on: "1", alert_radius: "100" });
@@ -26,15 +33,16 @@ test("tour alerts: radius, genre filter, muted artist, paused venue, venue with 
   const genreYes = await mk("Wants Folk", { place: "Montpelier, VT", alerts_on: "1", alert_genres: ["Folk", "Jazz"] });
   const off = await mk("Alerts Off", { place: "Montpelier, VT" });
   const paused = await mk("Paused", { place: "Montpelier, VT", alerts_on: "1" });
-  await setVenue(host, paused, { alerts_on: "1", alerts_paused: "1" });
+  await setVenue(hosts.get(paused.id), paused, { alerts_on: "1", alerts_paused: "1" });
   const muted = await mk("Muted Artist", { place: "Montpelier, VT", alerts_on: "1" });
   const hiddenV = await mk("Hidden Venue", { place: "Montpelier, VT", alerts_on: "1" });
-  await host.post(`/dashboard/venues/${hiddenV.id}/hide`, { status: "hidden" });
+  await hosts.get(hiddenV.id).post(`/dashboard/venues/${hiddenV.id}/hide`, { status: "hidden" });
+  const all = [inR, tight, far, farOk, genreNo, genreYes, off, paused, muted, hiddenV];
 
   const art = await createArtist(player, { name: "Alert Artist " + tag, genres: ["Folk", "Americana"] });
   const tour = await createTour(player, art.id, { title: "Alert Run " + tag, stops: [{ place: "Burlington, VT", from: future(40), to: future(42) }, { place: "Portland, OR", from: future(80), to: future(81) }] });
 
-  const got = async (v) => (await feed(host, v)).filter((r) => r.includes(`Alert Artist ${tag}`));
+  const got = async (v) => (await feed(hosts.get(v.id), v)).filter((r) => r.includes(`Alert Artist ${tag}`));
   const gets = async (v) => (await got(v)).length > 0;
   assert.ok(await gets(inR), "in radius");
   assert.ok(await gets(genreYes), "genre match (shares Folk)");
@@ -46,42 +54,45 @@ test("tour alerts: radius, genre filter, muted artist, paused venue, venue with 
   assert.equal(await gets(off), false, "alerts off");
   assert.equal(await gets(paused), false, "paused venue excluded");
   assert.equal(await gets(hiddenV), false, "hidden venue excluded");
-  const list = await got();
-  assert.equal(list.length, 4, "exactly the four venues that qualify: " + list.length);
+  const qualifying = [];
+  for (const v of all) if (await gets(v)) qualifying.push(v.name);
+  assert.equal(qualifying.length, 4, "exactly the four venues that qualify: " + qualifying);
   const row = (await got(inR))[0];
   assert.match(row, /Near Burlington, VT/);
   assert.match(row, /(\d+) mi from In Radius/);
   assert.match(row, /\b(Nov|Dec|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct) \d+/);
-  assert.equal(list.some((r) => r.includes("Portland, OR")), false, "no one is near the Oregon stop");
+  assert.equal(row.includes("Portland, OR"), false, "no one is near the Oregon stop");
 
   // the artist sees nothing about who was alerted
   const artistView = (await player.get(`/t/${tour.id}`)).text + (await player.get("/dashboard")).text + (await player.get("/dashboard/alerts")).text;
   assert.equal(artistView.includes(`In Radius ${tag}`), false);
-  assert.equal(artistView.includes(host.email), false);
+  assert.equal(artistView.includes(hosts.get(inR.id).email), false);
 
   // Mute: an artist muted for one venue disappears from that venue only.
-  const first = (await host.get(`/dashboard/alerts?venue=${muted.id}`)).text.split('<article class="alert-row').slice(1).find((x) => x.includes(`Alert Artist ${tag}`));
+  const mutedHost = hosts.get(muted.id);
+  const first = (await mutedHost.get(`/dashboard/alerts?venue=${muted.id}&limit=400`)).text.split('<article class="alert-row').slice(1).find((x) => x.includes(`Alert Artist ${tag}`));
   const aid = first.match(/\/dashboard\/alerts\/(\d+)\/mute/)[1];
-  assert.equal((await host.post(`/dashboard/alerts/${aid}/mute`, {})).status, 303);
+  assert.equal((await mutedHost.post(`/dashboard/alerts/${aid}/mute`, { venue: muted.id })).status, 303);
   assert.equal(await gets(muted), false, "muted");
   assert.ok(await gets(inR), "other venues unaffected");
   // A later tour from the muted artist raises no alert for the muted venue.
   await createTour(player, art.id, { title: "Second Run " + tag, stops: [{ place: "Burlington, VT", from: future(120), to: future(121) }, { place: "Albany, NY", from: future(130), to: future(131) }] });
   assert.equal((await got(muted)).length, 0, "muted venue stays quiet");
-  assert.equal((await got(inR)).length, 2, "new tour reached the unmuted venue");
+  assert.equal((await got(inR)).length, 2, "new tour reached the unmuted venue as its own card");
 
   // Un-pausing and turning alerts on later backfills existing tours.
-  await setVenue(host, paused, { alerts_on: "1" });
+  await setVenue(hosts.get(paused.id), paused, { alerts_on: "1" });
   assert.ok(await gets(paused), "resumed venue picks up existing tours");
-  await setVenue(host, off, { alerts_on: "1" });
+  await setVenue(hosts.get(off.id), off, { alerts_on: "1" });
   assert.ok(await gets(off), "turning alerts on backfills");
 
-  // Dismiss: not this time
-  const rowOf = async () => (await host.get(`/dashboard/alerts?venue=${inR.id}`)).text.split('<article class="alert-row').slice(1).filter((x) => x.includes(`Alert Artist ${tag}`));
+  // Dismiss: not this time removes that tour's card
+  const inHost = hosts.get(inR.id);
+  const rowOf = async () => (await inHost.get(`/dashboard/alerts?venue=${inR.id}&limit=400`)).text.split('<article class="alert-row').slice(1).filter((x) => x.includes(`Alert Artist ${tag}`));
   const before = await rowOf();
   const d = before[0].match(/\/dashboard\/alerts\/(\d+)\/dismiss/)[1];
-  assert.equal((await host.post(`/dashboard/alerts/${d}/dismiss`, {})).status, 303);
-  assert.equal((await rowOf()).length, before.length - 1, "Not this time removes that one alert");
+  assert.equal((await inHost.post(`/dashboard/alerts/${d}/dismiss`, { venue: inR.id })).status, 303);
+  assert.equal((await rowOf()).length, before.length - 1, "Not this time removes that one card");
 });
 
 test("a blocked artist does not reach the blocker's alerts, and your own venue never alerts you", async () => {
@@ -99,8 +110,14 @@ test("a blocked artist does not reach the blocker's alerts, and your own venue n
   await createTour(player, art.id, { stops: [{ place: "Burlington, VT", from: future(30), to: future(31) }, { place: "Albany, NY", from: future(40), to: future(41) }] });
   assert.equal(has(await feed(host), `Blocked Player ${tag}`), false, "blocked artist not in alerts");
   assert.equal(has(await feed(player), `Blocked Player ${tag}`), false, "own venue never alerts you about your own artist");
+  // Blocks are symmetric for alerts: the blocker's own artist does not alert the blocked person's venue either.
   await createTour(host, mine.id, { stops: [{ place: "Burlington, VT", from: future(30), to: future(31) }, { place: "Albany, NY", from: future(40), to: future(41) }] });
-  assert.ok(has(await feed(player), `Host Own Act ${tag}`), "unblocked direction still works");
+  assert.equal(has(await feed(player), `Host Own Act ${tag}`), false, "either side blocking excludes the pair");
+  // Control: a third person with a venue still hears about the host's artist.
+  const third = await newUser("blk-third");
+  await createVenue(third, { name: `Third Venue ${tag}`, place: "Montpelier, VT", alerts_on: "1" });
+  await createTour(host, mine.id, { title: "Control Run " + tag, stops: [{ place: "Burlington, VT", from: future(50), to: future(51) }, { place: "Albany, NY", from: future(60), to: future(61) }] });
+  assert.ok(has(await feed(third), `Host Own Act ${tag}`), "an unrelated venue still gets the alert");
 });
 
 test("hidden tours and hidden artists raise no alerts, and an alert can start a hello", async () => {
@@ -119,7 +136,7 @@ test("hidden tours and hidden artists raise no alerts, and an alert can start a 
   await player.post(`/dashboard/tours/${hiddenTour.id}/hide`, { status: "live" });
 
   // Interested: opens the composer from the venue, prefilled with the stop dates.
-  const html = (await host.get("/dashboard/alerts")).text;
+  const html = (await host.get("/dashboard/alerts?limit=400")).text;
   const mineRow = html.split('<article class="alert-row').slice(1).find((x) => x.includes(`Hid Artist ${tag}`));
   const href = mineRow.match(/href="(\/hello\/new\?to=a:[^"]+)"/)[1].replace(/&amp;/g, "&");
   const composer = await host.get(href);
@@ -132,7 +149,7 @@ test("hidden tours and hidden artists raise no alerts, and an alert can start a 
   assert.ok(m, "composer preselects the venue");
   const ok = await host.post("/hello/new", { to: href.match(/to=(a:[a-z0-9-]+)/)[1], from: m[1], note: "Hi, we saw you will be near Burlington and would love to host you.", alert: alertId, date_from: future(30), date_to: future(31) });
   assert.equal(ok.status, 303);
-  const rowAfter = (await host.get("/dashboard/alerts")).text.split('<article class="alert-row').slice(1).find((x) => x.includes(`Hid Artist ${tag}`));
+  const rowAfter = (await host.get("/dashboard/alerts?limit=400")).text.split('<article class="alert-row').slice(1).find((x) => x.includes(`Hid Artist ${tag}`));
   assert.match(stripTags(rowAfter), /You said hello/);
 });
 

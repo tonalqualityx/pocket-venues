@@ -43,17 +43,23 @@ export async function endSession(env, request) {
   if (tok) await env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ?`).bind(await sha256Hex(tok)).run();
 }
 
-/** CSRF layer 1: the Origin header must be this site. A missing Origin on a POST is refused. */
+/**
+ * CSRF layer 1: the Origin header must be exactly SITE_URL's origin. A missing Origin on a POST is refused.
+ * Only when SITE_URL is unset or unparseable do we fall back to the request's own origin.
+ */
+export function siteOrigin(env, request) {
+  try {
+    return new URL(env.SITE_URL).origin;
+  } catch {
+    return new URL(request.url).origin;
+  }
+}
+
 export function originOk(request, env) {
   const o = request.headers.get("Origin");
   if (!o || o === "null") return false;
   try {
-    const origin = new URL(o).origin;
-    const allowed = new Set([new URL(request.url).origin]);
-    try {
-      allowed.add(new URL(env.SITE_URL).origin);
-    } catch {}
-    return allowed.has(origin);
+    return new URL(o).origin === siteOrigin(env, request);
   } catch {
     return false;
   }
@@ -84,6 +90,8 @@ export async function rateLimit(env, key, limit, windowSec) {
 /**
  * Create a single-use login token and (unless demo) email the link.
  * Returns {limited} or {link, emailed}. The token is stored hashed.
+ * Demo mode answers every address the same way. An admin address without DEMO_SHOW_ADMIN_LINK gets a decoy:
+ * a link that looks live but can never sign anyone in, so the response does not reveal who is an admin.
  */
 export async function createLoginLink(env, request, email, next) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
@@ -93,18 +101,22 @@ export async function createLoginLink(env, request, email, next) {
   const okIp = await rateLimit(env, ipKey, SIGNIN_LIMIT, SIGNIN_WINDOW_SEC);
   if (!okEmail || !okIp) return { limited: true };
 
+  const demo = String(env.DEMO_MODE) === "true";
+  let decoy = 0;
+  if (demo) {
+    const u = await env.DB.prepare(`SELECT is_admin FROM users WHERE email = ?`).bind(email).first();
+    decoy = u?.is_admin && String(env.DEMO_SHOW_ADMIN_LINK) !== "true" ? 1 : 0;
+  }
   const token = randomToken(32);
   const now = nowIso();
-  await env.DB.prepare(`INSERT INTO login_tokens (token_hash, email, next, created_at, expires_at) VALUES (?,?,?,?,?)`)
-    .bind(await sha256Hex(token), email, safeNext(next), now, addMinutes(now, TOKEN_MINUTES))
+  await env.DB.prepare(`INSERT INTO login_tokens (token_hash, email, next, created_at, expires_at, decoy) VALUES (?,?,?,?,?,?)`)
+    .bind(await sha256Hex(token), email, safeNext(next), now, addMinutes(now, TOKEN_MINUTES), decoy)
     .run();
-  const link = `${new URL(env.SITE_URL).origin === new URL(request.url).origin ? env.SITE_URL.replace(/\/$/, "") : new URL(request.url).origin}/auth/verify?token=${token}`;
+  const link = `${siteOrigin(env, request)}/auth/verify?token=${token}`;
 
-  if (String(env.DEMO_MODE) === "true") {
-    const u = await env.DB.prepare(`SELECT is_admin FROM users WHERE email = ?`).bind(email).first();
-    const hide = u?.is_admin && String(env.DEMO_SHOW_ADMIN_LINK) !== "true";
+  if (demo) {
     await sendEmail(env, { kind: "signin", to: email, subject: "Your Pocket Venues sign-in link", text: "", logBody: false });
-    return { link: hide ? null : link, emailed: false };
+    return { link, emailed: false };
   }
   const text = `Here is your sign-in link for Pocket Venues. It works once and expires in ${TOKEN_MINUTES} minutes.\n\n${link}\n\nIf you did not ask for this, you can ignore this email.`;
   await sendEmail(env, { kind: "signin", to: email, subject: "Your Pocket Venues sign-in link", text, logBody: false });
@@ -116,16 +128,18 @@ export async function spendLoginToken(env, token) {
   if (!token || token.length < 20 || token.length > 128) return null;
   const now = nowIso();
   const row = await env.DB.prepare(
-    `UPDATE login_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING email, next`
+    `UPDATE login_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING email, next, decoy`
   ).bind(now, await sha256Hex(token), now).first();
-  return row || null;
+  if (!row || row.decoy) return null; // a decoy is spent like any other token but never signs anyone in
+  return row;
 }
 
-export async function tokenIsLive(env, token) {
-  if (!token || token.length < 20 || token.length > 128) return false;
-  const row = await env.DB.prepare(`SELECT 1 AS ok FROM login_tokens WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?`)
+/** The email a live token would sign in (decoys look live too), or null. Shown on the confirm page. */
+export async function tokenEmail(env, token) {
+  if (!token || token.length < 20 || token.length > 128) return null;
+  const row = await env.DB.prepare(`SELECT email FROM login_tokens WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?`)
     .bind(await sha256Hex(token), nowIso()).first();
-  return !!row;
+  return row ? row.email : null;
 }
 
 export async function upsertUserOnLogin(env, email) {

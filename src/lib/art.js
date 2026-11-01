@@ -22,7 +22,8 @@ export function artistArt(name, cls = "") {
   const cx = 18 + (h % 55);
   const cy = 20 + ((h >>> 5) % 55);
   const rings = [14, 26, 38, 50, 64].map((r) => `<circle cx="${cx}" cy="${cy}" r="${r}"/>`).join("");
-  return html`<div class="art art-a art-t${tile} ${cls}" aria-hidden="true"><svg class="art-ripples" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.4">${raw(rings)}</g></svg><span class="art-initials">${initials(name)}</span></div>`;
+  // The initials live inside the SVG, sized in viewBox units, so they scale with the tile at every size.
+  return html`<div class="art art-a art-t${tile} ${cls}" aria-hidden="true"><svg class="art-svg" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" focusable="false"><g class="art-ripples" fill="none" stroke="currentColor" stroke-width="1.4">${raw(rings)}</g><text class="art-initials" x="50" y="50" text-anchor="middle" dominant-baseline="central" fill="currentColor">${initials(name)}</text></svg></div>`;
 }
 
 // Scenes are flat shapes in one dark tone. String lights are the shared motif.

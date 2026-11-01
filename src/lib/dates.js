@@ -11,38 +11,72 @@ export function isDate(s) {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
 
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const UNKNOWN = "Date to be confirmed";
+
+/** {y, m, d} for a real calendar date string, else null. Never throws. */
 function parts(s) {
-  const [y, m, d] = s.split("-").map(Number);
+  if (!isDate(s)) return null;
+  const [y, m, d] = String(s).split("-").map(Number);
   return { y, m, d };
 }
 
-/** "Nov 14-16", "Nov 28 - Dec 1", "Dec 30 - Jan 2, 2027". Plain hyphen only. */
+/** "Nov 14-16", "Nov 28 - Dec 1", "Dec 30, 2026 - Jan 2, 2027". Plain hyphen only. Bad input gives plain words, never "undefined". */
 export function fmtRange(from, to) {
   const a = parts(from);
-  const b = parts(to || from);
-  if (from === to || !to) return `${MONTHS[a.m - 1]} ${a.d}${a.y !== b.y ? `, ${a.y}` : ""}`;
+  if (!a) return UNKNOWN;
+  const b = (to ? parts(to) : null) || a;
+  if (a.y === b.y && a.m === b.m && a.d === b.d) return `${MONTHS[a.m - 1]} ${a.d}`;
   if (a.y === b.y && a.m === b.m) return `${MONTHS[a.m - 1]} ${a.d}-${b.d}`;
   if (a.y === b.y) return `${MONTHS[a.m - 1]} ${a.d} - ${MONTHS[b.m - 1]} ${b.d}`;
   return `${MONTHS[a.m - 1]} ${a.d}, ${a.y} - ${MONTHS[b.m - 1]} ${b.d}, ${b.y}`;
 }
 
+/** "Nov 14". */
 export function fmtDay(s) {
   const p = parts(s);
-  return `${MONTHS[p.m - 1]} ${p.d}`;
+  return p ? `${MONTHS[p.m - 1]} ${p.d}` : UNKNOWN;
 }
 
 export function fmtMonthYear(iso) {
   const d = new Date(iso);
-  return `${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  if (Number.isNaN(d.getTime())) return "";
+  return `${MONTHS_LONG[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
-/** Monday of the week containing the date, as YYYY-MM-DD. */
+/** Monday of the week containing the date, as YYYY-MM-DD. A bad date falls back to today so callers never throw. */
 export function weekStart(s) {
-  const d = new Date(s + "T00:00:00Z");
+  const base = isDate(s) ? s : today();
+  const d = new Date(base + "T00:00:00Z");
   const dow = (d.getUTCDay() + 6) % 7;
   d.setUTCDate(d.getUTCDate() - dow);
   return d.toISOString().slice(0, 10);
 }
+
+/** Add whole days to a YYYY-MM-DD date. */
+export function addDays(s, n) {
+  const d = new Date(s + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Add months to a YYYY-MM-DD date, clamping the day (Aug 31 + 6 months = Feb 28). */
+export function addMonths(s, n) {
+  const [y, m, d] = s.split("-").map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + n, 1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  first.setUTCDate(Math.min(d, last));
+  return first.toISOString().slice(0, 10);
+}
+
+/** Whole days from a to b (b - a). */
+export function daysBetween(a, b) {
+  return Math.round((new Date(b + "T00:00:00Z") - new Date(a + "T00:00:00Z")) / 86400000);
+}
+
+/** Stops may be at most this far ahead, and last at most this many days. */
+export const STOP_MAX_MONTHS = 18;
+export const STOP_MAX_DAYS = 14;
 
 export function nowIso() {
   return new Date().toISOString();

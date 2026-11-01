@@ -5,8 +5,10 @@
 import { loadSession } from "./lib/auth.js";
 import { secure, redirect } from "./lib/http.js";
 import { runDigest } from "./lib/alerts.js";
+import { cleanupExpired } from "./lib/cleanup.js";
+import { gate, withRobots } from "./lib/gate.js";
 import { errorPage, notFound } from "./views/layout.js";
-import { serveImage, idParam } from "./routes/util.js";
+import { serveImage } from "./routes/util.js";
 import * as auth from "./routes/auth.js";
 import * as browse from "./routes/browse.js";
 import * as prof from "./routes/profiles.js";
@@ -31,10 +33,7 @@ add("GET", "/api/places", browse.placesApi);
 add("GET", "/a/:slug", prof.artistPage);
 add("GET", "/v/:slug", prof.venuePage);
 add("GET", "/t/:id", prof.tourViewPage);
-add("GET", "/photo/:id", async (ctx) => {
-  const id = idParam(ctx.params.id);
-  return (id && (await serveImage(ctx.env, id))) || notFound(ctx);
-});
+add("GET", "/photo/:key", async (ctx) => (await serveImage(ctx.env, ctx.params.key, ctx.user?.id ?? null)) || notFound(ctx));
 
 add("GET", "/signin", auth.signinPage);
 add("POST", "/signin", auth.signinPost);
@@ -83,56 +82,86 @@ add("GET", "/faq", pages.faqPage);
 add("GET", "/robots.txt", pages.robots);
 add("GET", "/admin/reports", pages.adminReports);
 add("POST", "/admin/reports/:id/hide", pages.adminHide);
+add("POST", "/admin/reports/:id/hide-sender", pages.adminHideSender);
 add("POST", "/admin/reports/:id/dismiss", pages.adminDismiss);
 
 const STATIC = /^\/(css|js|fonts|img)\//;
 
+async function handle(request, env, execCtx) {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/{2,}/g, "/");
+
+  const closed = await gate(request, env, path);
+  if (closed) return closed;
+
+  if (STATIC.test(path)) {
+    const res = await env.ASSETS.fetch(request);
+    const h = secure(new Headers(res.headers));
+    h.set("Cache-Control", path.startsWith("/fonts/") ? "public, max-age=31536000, immutable" : "public, max-age=300");
+    return new Response(res.body, { status: res.status, headers: h });
+  }
+
+  const method = request.method === "HEAD" ? "GET" : request.method;
+  const session = await loadSession(env, request).catch(() => null);
+  const ctx = { request, env, execCtx, url, method: request.method, user: session?.user || null, session: session?.session || null, params: {} };
+
+  let matched = null;
+  let pathExists = false;
+  for (const r of routes) {
+    const m = path.match(r.re);
+    if (!m) continue;
+    pathExists = true;
+    if (r.method !== method) continue;
+    matched = { r, m };
+    break;
+  }
+  try {
+    if (!matched) {
+      if (pathExists) return await errorPage(ctx, 405, "That is not allowed here", "Use the buttons on the page instead.");
+      return await notFound(ctx);
+    }
+    // A path with broken percent-encoding (/a/%E0%A4%A) is just a page that does not exist.
+    try {
+      matched.r.names.forEach((n, i) => (ctx.params[n] = decodeURIComponent(matched.m[i + 1])));
+    } catch {
+      return await notFound(ctx);
+    }
+    const res = await matched.r.handler(ctx);
+    return request.method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
+  } catch (e) {
+    if (e instanceof Response) return e;
+    console.error("pocket-venues error:", e?.stack || e?.message || e);
+    try {
+      return await errorPage(ctx, 500, "Something broke on our side", "It is not you. Please try again in a moment.");
+    } catch {
+      return new Response("Something broke on our side.", { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    }
+  }
+}
+
 export default {
   async fetch(request, env, execCtx) {
-    const url = new URL(request.url);
-    const path = url.pathname.replace(/\/{2,}/g, "/");
-
-    if (STATIC.test(path)) {
-      const res = await env.ASSETS.fetch(request);
-      const h = secure(new Headers(res.headers));
-      h.set("Cache-Control", path.startsWith("/fonts/") ? "public, max-age=31536000, immutable" : "public, max-age=300");
-      return new Response(res.body, { status: res.status, headers: h });
-    }
-
-    const method = request.method === "HEAD" ? "GET" : request.method;
-    const session = await loadSession(env, request).catch(() => null);
-    const ctx = { request, env, execCtx, url, method: request.method, user: session?.user || null, session: session?.session || null, params: {} };
-
-    let matched = null;
-    let pathExists = false;
-    for (const r of routes) {
-      const m = path.match(r.re);
-      if (!m) continue;
-      pathExists = true;
-      if (r.method !== method) continue;
-      matched = { r, m };
-      break;
-    }
+    let res;
     try {
-      if (!matched) {
-        if (pathExists) return await errorPage(ctx, 405, "That is not allowed here", "Use the buttons on the page instead.");
-        return await notFound(ctx);
-      }
-      matched.r.names.forEach((n, i) => (ctx.params[n] = decodeURIComponent(matched.m[i + 1])));
-      const res = await matched.r.handler(ctx);
-      return request.method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
+      res = await handle(request, env, execCtx);
     } catch (e) {
-      if (e instanceof Response) return e;
-      console.error("pocket-venues error:", e?.stack || e?.message || e);
-      try {
-        return await errorPage(ctx, 500, "Something broke on our side", "It is not you. Please try again in a moment.");
-      } catch {
-        return new Response("Something broke on our side.", { status: 500 });
-      }
+      // Last resort: nothing above should throw, but a friendly page beats a stack trace.
+      console.error("pocket-venues fatal:", e?.stack || e?.message || e);
+      res = new Response("Something broke on our side. Please try again in a moment.", { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" } });
     }
+    return withRobots(res, env);
   },
 
   async scheduled(event, env, execCtx) {
-    execCtx.waitUntil(runDigest(env));
+    execCtx.waitUntil(
+      (async () => {
+        try {
+          await cleanupExpired(env);
+        } catch (e) {
+          console.error("cleanup failed:", e?.message || e);
+        }
+        await runDigest(env);
+      })()
+    );
   },
 };

@@ -11,6 +11,15 @@ import { artistProfile, venueProfile, tourPage } from "../views/profile.js";
 import { artistEditor, venueEditor, artistValuesFromRow, venueValuesFromRow, artistDefaults, venueDefaults } from "../views/forms.js";
 import { mutation, requireUser, saveImage, deleteImage, uniqueSlug, idParam, halt } from "./util.js";
 
+export const PROFILE_CAP = 5; // artist profiles and venue profiles, each, per user
+
+const capMessage = (kind) => `You can have up to ${PROFILE_CAP} ${kind} profiles. Hide or delete one you no longer use to make room.`;
+
+async function atCap(env, table, userId) {
+  const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`).bind(userId).first();
+  return (r?.n || 0) >= PROFILE_CAP;
+}
+
 // ---------- public pages ----------
 export async function artistPage(ctx) {
   const a = await artistBySlug(ctx.env, ctx.params.slug);
@@ -82,6 +91,7 @@ export async function artistCreate(ctx) {
   const { f, place, row } = await readArtist(ctx, form);
   const then = form.get("then") === "venue" ? "venue" : "";
   let imageId = null;
+  if (f.ok && (await atCap(ctx.env, "artists", ctx.user.id))) f.fail("limit", capMessage("artist"));
   if (f.ok) {
     const img = await saveImage(ctx.env, ctx.user.id, form.get("photo"));
     if (img.error) f.fail("photo", img.error);
@@ -90,12 +100,18 @@ export async function artistCreate(ctx) {
   if (!f.ok) return artistEditor(ctx, { row: null, values: f.values, errors: f.errors, then });
   const slug = await uniqueSlug(ctx.env, "artists", row.name);
   const now = nowIso();
+  // One statement checks the cap and inserts, so parallel requests cannot slip past it.
   const res = await ctx.env.DB.prepare(
     `INSERT INTO artists (user_id, slug, name, image_id, genres, bio, place_id, travel_radius, lineup, set_length, originals, payment, payment_min, embeds, website, social,
        contact_method, contact_value, accent, needs_power, needs_pa, needs_stay, all_ages, status, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+     SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+     WHERE (SELECT COUNT(*) FROM artists WHERE user_id = ?) < ?`
   ).bind(ctx.user.id, slug, row.name, imageId, row.genres, row.bio, place.id, row.travel_radius, row.lineup, row.set_length, row.originals, row.payment, row.payment_min, row.embeds, row.website, row.social,
-    row.contact_method, row.contact_value, row.accent, row.needs_power, row.needs_pa, row.needs_stay, row.all_ages, row.status, now, now).run();
+    row.contact_method, row.contact_value, row.accent, row.needs_power, row.needs_pa, row.needs_stay, row.all_ages, row.status, now, now, ctx.user.id, PROFILE_CAP).run();
+  if (!res.meta.changes) {
+    await deleteImage(ctx.env, imageId);
+    return artistEditor(ctx, { row: null, values: f.values, errors: { limit: capMessage("artist") }, then });
+  }
   if (then === "venue") return redirect("/dashboard/venues/new?notice=created");
   return redirect(`/dashboard?profile=a:${res.meta.last_row_id}&notice=created`);
 }
@@ -129,13 +145,8 @@ export async function artistUpdate(ctx) {
   ).bind(row.name, imageId, row.genres, row.bio, place.id, row.travel_radius, row.lineup, row.set_length, row.originals, row.payment, row.payment_min, row.embeds, row.website, row.social,
     row.contact_method, row.contact_value, row.accent, row.needs_power, row.needs_pa, row.needs_stay, row.all_ages, row.status, nowIso(), a.id, ctx.user.id).run();
   if (oldImage) await deleteImage(ctx.env, oldImage);
-  await recomputeForArtist(ctx.env, a.id);
+  await computeAlerts(ctx.env, { artistId: a.id });
   return redirect(`/dashboard?profile=a:${a.id}&notice=saved`);
-}
-
-async function recomputeForArtist(env, artistId) {
-  const tours = await env.DB.prepare(`SELECT id FROM tours WHERE artist_id = ?`).bind(artistId).all();
-  for (const t of tours.results) await computeAlerts(env, { tourId: t.id });
 }
 
 export async function artistDelete(ctx) {
@@ -144,8 +155,9 @@ export async function artistDelete(ctx) {
   const a = id && (await ownedArtist(ctx.env, id, ctx.user.id));
   if (!a) return notFound(ctx);
   if (!form.get("confirm")) return redirect(`/dashboard/artists/${a.id}/edit`);
+  // Hellos are never deleted (they count toward the daily cap and may be evidence). Open ones close; accepted ones stay on record.
   await ctx.env.DB.batch([
-    ctx.env.DB.prepare(`DELETE FROM hellos WHERE (from_type='artist' AND from_id=?1) OR (to_type='artist' AND to_id=?1)`).bind(a.id),
+    ctx.env.DB.prepare(`UPDATE hellos SET status = 'withdrawn', responded_at = ?2 WHERE status = 'pending' AND ((from_type='artist' AND from_id=?1) OR (to_type='artist' AND to_id=?1))`).bind(a.id, nowIso()),
     ctx.env.DB.prepare(`DELETE FROM artists WHERE id = ? AND user_id = ?`).bind(a.id, ctx.user.id),
   ]);
   await deleteImage(ctx.env, a.image_id);
@@ -159,7 +171,7 @@ export async function artistHide(ctx) {
   if (!a) return notFound(ctx);
   const status = form.get("status") === "active" ? "active" : "hidden";
   await ctx.env.DB.prepare(`UPDATE artists SET status = ?, updated_at = ? WHERE id = ? AND user_id = ?`).bind(status, nowIso(), a.id, ctx.user.id).run();
-  if (status === "active") await recomputeForArtist(ctx.env, a.id);
+  await computeAlerts(ctx.env, { artistId: a.id });
   return redirect(`/dashboard?profile=a:${a.id}&notice=${status === "active" ? "shown" : "hidden"}`);
 }
 
@@ -199,6 +211,7 @@ export async function venueCreate(ctx) {
   const form = await mutation(ctx);
   const { f, place, row } = await readVenue(ctx, form);
   let imageId = null;
+  if (f.ok && (await atCap(ctx.env, "venues", ctx.user.id))) f.fail("limit", capMessage("venue"));
   if (f.ok) {
     const img = await saveImage(ctx.env, ctx.user.id, form.get("photo"));
     if (img.error) f.fail("photo", img.error);
@@ -210,9 +223,14 @@ export async function venueCreate(ctx) {
   const res = await ctx.env.DB.prepare(
     `INSERT INTO venues (user_id, slug, name, image_id, type, capacity, description, genres, formats, sound, offers, payment, all_ages, access_note, place_id, private_address,
        contact_method, contact_value, alerts_on, alert_radius, alert_genres, alerts_paused, status, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+     SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+     WHERE (SELECT COUNT(*) FROM venues WHERE user_id = ?) < ?`
   ).bind(ctx.user.id, slug, row.name, imageId, row.type, row.capacity, row.description, row.genres, row.formats, row.sound, row.offers, row.payment, row.all_ages, row.access_note, place.id, row.private_address,
-    row.contact_method, row.contact_value, row.alerts_on, row.alert_radius, row.alert_genres, 0, row.status, now, now).run();
+    row.contact_method, row.contact_value, row.alerts_on, row.alert_radius, row.alert_genres, 0, row.status, now, now, ctx.user.id, PROFILE_CAP).run();
+  if (!res.meta.changes) {
+    await deleteImage(ctx.env, imageId);
+    return venueEditor(ctx, { row: null, values: f.values, errors: { limit: capMessage("venue") } });
+  }
   const vid = res.meta.last_row_id;
   if (row.alerts_on) await computeAlerts(ctx.env, { venueId: vid });
   return redirect(`/dashboard?profile=v:${vid}&notice=created`);
@@ -247,7 +265,8 @@ export async function venueUpdate(ctx) {
   ).bind(row.name, imageId, row.type, row.capacity, row.description, row.genres, row.formats, row.sound, row.offers, row.payment, row.all_ages, row.access_note, place.id, row.private_address,
     row.contact_method, row.contact_value, row.alerts_on, row.alert_radius, row.alert_genres, row.alerts_paused, row.status, nowIso(), v.id, ctx.user.id).run();
   if (oldImage) await deleteImage(ctx.env, oldImage);
-  if (row.alerts_on && !row.alerts_paused) await computeAlerts(ctx.env, { venueId: v.id });
+  // Recompute whatever changed: alerts toggled, place, radius, genre filter, pause or visibility.
+  await computeAlerts(ctx.env, { venueId: v.id });
   return redirect(`/dashboard?profile=v:${v.id}&notice=saved`);
 }
 
@@ -258,7 +277,7 @@ export async function venueDelete(ctx) {
   if (!v) return notFound(ctx);
   if (!form.get("confirm")) return redirect(`/dashboard/venues/${v.id}/edit`);
   await ctx.env.DB.batch([
-    ctx.env.DB.prepare(`DELETE FROM hellos WHERE (from_type='venue' AND from_id=?1) OR (to_type='venue' AND to_id=?1)`).bind(v.id),
+    ctx.env.DB.prepare(`UPDATE hellos SET status = 'withdrawn', responded_at = ?2 WHERE status = 'pending' AND ((from_type='venue' AND from_id=?1) OR (to_type='venue' AND to_id=?1))`).bind(v.id, nowIso()),
     ctx.env.DB.prepare(`DELETE FROM venues WHERE id = ? AND user_id = ?`).bind(v.id, ctx.user.id),
   ]);
   await deleteImage(ctx.env, v.image_id);
@@ -272,6 +291,6 @@ export async function venueHide(ctx) {
   if (!v) return notFound(ctx);
   const status = form.get("status") === "active" ? "active" : "hidden";
   await ctx.env.DB.prepare(`UPDATE venues SET status = ?, updated_at = ? WHERE id = ? AND user_id = ?`).bind(status, nowIso(), v.id, ctx.user.id).run();
-  if (status === "active") await computeAlerts(ctx.env, { venueId: v.id });
+  await computeAlerts(ctx.env, { venueId: v.id });
   return redirect(`/dashboard?profile=v:${v.id}&notice=${status === "active" ? "shown" : "hidden"}`);
 }

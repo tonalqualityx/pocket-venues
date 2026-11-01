@@ -239,9 +239,14 @@ test("website and social links must be http(s) and are marked nofollow ugc noope
 });
 
 // ---- image uploads ----
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cfc000000301010018dd8db00000000049454e44ae426082", "hex")]);
-const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, 1), Buffer.from([0xff, 0xd9])]);
-const WEBP = Buffer.concat([Buffer.from("RIFF"), Buffer.from([0x24, 0, 0, 0]), Buffer.from("WEBPVP8 "), Buffer.alloc(30, 2)]);
+// Real images (made by Chromium): the server now parses and rewrites every upload, so fake bytes are refused.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ROOT } from "./helpers.mjs";
+const fixture = (n) => readFileSync(join(ROOT, "tests/fixtures", n));
+const PNG = fixture("real-photo.png");
+const JPEG = fixture("real-photo.jpg");
+const WEBP = fixture("real-photo.webp");
 const file = (buf, name, type) => new File([buf], name, { type });
 
 test("image upload: only webp, jpeg and png up to 400 KB, verified by content, served with a fixed type and nosniff", async () => {
@@ -252,13 +257,18 @@ test("image upload: only webp, jpeg and png up to 400 KB, verified by content, s
     const r = await post(file(buf, name, type));
     assert.equal(r.status, 303, `${type} accepted`);
   }
+  // Fake bytes with a good header are refused now: the file has to parse.
+  for (const [fake, type] of [[Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, 1), Buffer.from([0xff, 0xd9])]), "image/jpeg"], [Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 3)]), "image/png"], [Buffer.concat([Buffer.from("RIFF"), Buffer.from([0x24, 0, 0, 0]), Buffer.from("WEBPVP8 "), Buffer.alloc(30, 2)]), "image/webp"]]) {
+    const r = await post(file(fake, "fake", type));
+    assert.equal(r.status, 422, `${type} with fake bytes`);
+  }
 
   const big = Buffer.concat([PNG, Buffer.alloc(400 * 1024 + 10, 7)]);
   const tooBig = await post(file(big, "big.png", "image/png"));
   assert.equal(tooBig.status, 422);
   assert.match(stripTags(tooBig.text), /over 400 KB/);
-  const justUnder = Buffer.concat([PNG, Buffer.alloc(400 * 1024 - PNG.length - 100, 7)]);
-  assert.equal((await post(file(justUnder, "ok.png", "image/png"))).status, 303, "under the limit is fine");
+  const justUnder = Buffer.concat([PNG, Buffer.alloc(399 * 1024 - PNG.length, 7)]);
+  assert.equal((await post(file(justUnder, "ok.png", "image/png"))).status, 303, "under the limit is fine (trailing bytes are dropped)");
 
   for (const [buf, name, type, why] of [
     [Buffer.from("<script>alert(1)</script>"), "x.html", "text/html", "html"],
@@ -280,13 +290,13 @@ test("image upload: only webp, jpeg and png up to 400 KB, verified by content, s
   const edit = await c.postMultipart(`/dashboard/artists/${art.id}/edit`, { ...art.form, status: "active", photo: file(PNG, "p.png", "image/png") });
   assert.equal(edit.status, 303);
   const page = await new Client().get(`/a/${art.slug}`);
-  const src = page.text.match(/src="(\/photo\/\d+)"/)[1];
+  const src = page.text.match(/src="(\/photo\/[0-9a-f]{32})"/)[1];
   const img = await fetch(BASE + src);
   assert.equal(img.status, 200);
   assert.equal(img.headers.get("content-type"), "image/png");
   assert.equal(img.headers.get("x-content-type-options"), "nosniff");
   assert.match(img.headers.get("content-security-policy"), /default-src 'none'/);
-  assert.deepEqual(Buffer.from(await img.arrayBuffer()), PNG, "bytes round trip");
+  assert.deepEqual(Buffer.from(await img.arrayBuffer()), PNG, "a PNG with no metadata round trips byte for byte");
   assert.equal((await fetch(BASE + "/photo/999999999")).status, 404);
   assert.equal((await fetch(BASE + "/photo/abc")).status, 404);
   // Remove photo

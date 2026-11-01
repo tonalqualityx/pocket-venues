@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORT="${PORT:-8787}"
 mkdir -p "$ROOT/.wrangler"
-setsid wrangler dev --config "$ROOT/wrangler.jsonc" --compatibility-date 2026-07-08 --port "$PORT" --ip 127.0.0.1 --test-scheduled --persist-to "$ROOT/.wrangler/state" --var "SITE_URL:http://127.0.0.1:$PORT" > "$ROOT/.wrangler/dev.log" 2>&1 < /dev/null &
+setsid wrangler dev --config "$ROOT/wrangler.jsonc" --compatibility-date 2026-07-08 --port "$PORT" --ip 127.0.0.1 --test-scheduled --persist-to "$ROOT/.wrangler/state" --var "SITE_URL:http://127.0.0.1:$PORT" --var "DEMO_SHOW_ADMIN_LINK:true" > "$ROOT/.wrangler/dev.log" 2>&1 < /dev/null &
 echo $! > "$ROOT/.wrangler/dev.pid"
 for i in $(seq 1 60); do
   if curl -fsS -o /dev/null "http://127.0.0.1:$PORT/robots.txt" 2>/dev/null; then echo "up on $PORT (pid $(cat "$ROOT/.wrangler/dev.pid"))"; exit 0; fi

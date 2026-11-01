@@ -18,6 +18,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = ROOT / "tests" / "fixtures"
 BASE = os.environ.get("BASE_URL", "http://127.0.0.1:8787").rstrip("/")
 SHOTS = ROOT / "qa" / "shots"
 AXE = (Path(__file__).parent / "vendor" / "axe.min.js").read_text()
@@ -268,6 +269,10 @@ def main():
 
         # ---- behaviour checks on the real page, not just static markup ----
         behaviour(browser, states, aid, vid)
+        initials_fit(browser, states)
+        for vp in VIEWPORTS:
+            real_photo_upload(browser, vp)
+        no_js_photo_upload(browser)
         browser.close()
     return finish()
 
@@ -384,6 +389,216 @@ def behaviour(browser, states, aid, vid):
     if "/artists" not in pg.url:
         fail("home search does not route to artists without JavaScript")
     ctx.close()
+
+
+def ui_new_user(page, label):
+    """A brand-new, welcomed account made through the real forms."""
+    email = f"{label}-{int(time.time())}-{random.randint(1000, 9999)}@example.test"
+    page.goto(BASE + "/signin", wait_until="networkidle")
+    page.fill("input[name=email]", email)
+    page.wait_for_timeout(2300)
+    page.click("main button[type=submit]")
+    page.wait_for_selector("[data-demo-link]")
+    page.click("[data-demo-link]")
+    page.wait_for_selector("text=One more click")
+    page.click("text=Sign me in")
+    page.wait_for_load_state("networkidle")
+    page.fill("input[name=display_name]", "Photo Tester")
+    page.check("input[name=adult]")
+    page.click("main button[type=submit]")
+    page.wait_for_load_state("networkidle")
+    return email
+
+
+def image_ok(page, locator):
+    """True when the <img> has really decoded (naturalWidth > 0)."""
+    locator.scroll_into_view_if_needed()
+    try:
+        page.wait_for_function("(el) => el.complete && el.naturalWidth > 0", arg=locator.element_handle(), timeout=8000)
+        return True
+    except Exception:
+        return False
+
+
+def find_card(page, path, name):
+    """Open a browse list and page through it until the card with this name shows up (a used database has many profiles)."""
+    for n in range(1, 12):
+        page.goto(BASE + path + ("" if n == 1 else f"&page={n}"), wait_until="networkidle")
+        img = page.locator(f"article.card:has-text('{name}') img")
+        card = page.locator(f"article.card:has-text('{name}')")
+        if card.count():
+            return card.first, img
+        if not page.locator("a[rel=next]").count():
+            break
+    return None, None
+
+
+def fill_artist_form(page, name, photo_path):
+    page.goto(BASE + "/dashboard/artists/new", wait_until="networkidle")
+    page.fill("input[name=name]", name)
+    page.fill("input[name=place]", "Montpelier, VT")
+    page.click("label.choice:has(input[name=genres][value=Folk])")
+    page.fill("textarea[name=bio]", "I play songs in kitchens and barns. A plain, honest bio with enough words to read like a person wrote it.")
+    page.fill("input[name=contact_value]", "photo-check@example.test")
+    if photo_path:
+        page.set_input_files("input[name=photo]", str(photo_path))
+
+
+def real_photo_upload(browser, vp):
+    """D4: a real JPEG goes through the actual form (browser shrinks it to WebP), then renders on the card and the profile."""
+    global checked
+    print(f"== real photo upload @{vp}")
+    ctx = new_context(browser, vp)
+    pg = ctx.new_page()
+    errs = []
+    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    ui_new_user(pg, "photo")
+    name = f"Photo Check {vp}"
+    fill_artist_form(pg, name, FIXTURES / "real-photo.jpg")
+    try:
+        pg.wait_for_function("() => document.querySelector('[data-photo-status]').textContent.startsWith('Ready')", timeout=10000)
+    except Exception:
+        fail(f"real photo @{vp}: the browser did not finish shrinking the photo (status: {pg.inner_text('[data-photo-status]')!r})")
+    pg.click("main button[type=submit]:has-text('Create my profile')")
+    pg.wait_for_load_state("networkidle")
+    if "/dashboard" not in pg.url:
+        fail(f"real photo @{vp}: profile was not created, landed on {pg.url}")
+        ctx.close()
+        return
+    slug = re.search(r'href="/a/([a-z0-9-]+)"[^>]*>View public page', pg.content())
+    slug = slug.group(1) if slug else None
+    checked += 1
+    if not slug:
+        fail(f"real photo @{vp}: no public page link on the dashboard")
+        ctx.close()
+        return
+    # the dashboard panel and the profile chip show the photo too
+    panel_img = pg.locator(".panel-art img")
+    if panel_img.count() == 0 or not image_ok(pg, panel_img.first):
+        fail(f"real photo @{vp}: the dashboard panel does not show the photo")
+    # browse card
+    card_box, card = find_card(pg, "/artists?near=Montpelier%2C+VT&radius=10", name)
+    if card_box is None:
+        fail(f"real photo @{vp}: the new profile is not in the browse list")
+    elif card.count() == 0:
+        fail(f"real photo @{vp}: the card has no <img> (placeholder art instead of the photo)")
+    elif not image_ok(pg, card.first):
+        fail(f"real photo @{vp}: the card image did not render (naturalWidth 0)")
+    else:
+        src = card.first.get_attribute("src")
+        if not re.fullmatch(r"/photo/[0-9a-f]{32}", src or ""):
+            fail(f"real photo @{vp}: card image src is not a random key: {src}")
+        card_box.scroll_into_view_if_needed()
+        card_box.screenshot(path=str(SHOTS / f"artists-real-photo-card-{vp}.png"))
+    # profile page
+    check_page(pg, "profile real photo", f"/a/{slug}", vp)
+    hero = pg.locator(".hero-art img")
+    if hero.count() == 0 or not image_ok(pg, hero.first):
+        fail(f"real photo @{vp}: the profile page image did not render")
+    # a venue with a photo too
+    pg.goto(BASE + "/dashboard/venues/new", wait_until="networkidle")
+    vname = f"Photo Parlor {vp}"
+    pg.fill("input[name=name]", vname)
+    pg.fill("input[name=place]", "Montpelier, VT")
+    pg.fill("textarea[name=description]", "A front room with a rug and a dozen chairs. Neighbors who love quiet music and a kettle that is always on.")
+    pg.fill("input[name=contact_value]", "photo-room@example.test")
+    pg.set_input_files("input[name=photo]", str(FIXTURES / "real-photo.png"))
+    try:
+        pg.wait_for_function("() => document.querySelector('[data-photo-status]').textContent.length > 0", timeout=10000)
+    except Exception:
+        pass
+    pg.wait_for_timeout(800)
+    pg.click("main button[type=submit]:has-text('Create my venue')")
+    pg.wait_for_load_state("networkidle")
+    vbox, vcard = find_card(pg, "/venues?near=Montpelier%2C+VT&radius=10", vname)
+    if vbox is None or vcard.count() == 0 or not image_ok(pg, vcard.first):
+        fail(f"real photo @{vp}: the venue card photo did not render")
+        ctx.close()
+        return
+    vlink = vbox.locator("a.card-link").first.get_attribute("href")
+    pg.goto(BASE + vlink, wait_until="networkidle")
+    vhero = pg.locator("main .art-photo img")
+    if vhero.count() == 0 or not image_ok(pg, vhero.first):
+        fail(f"real photo @{vp}: the venue page photo did not render")
+    if errs:
+        fail(f"real photo @{vp}: console errors {errs[:3]}")
+    print(f"  ok  real photo upload @{vp}" if not any(f.startswith(f"real photo @{vp}") for f in failures) else f"  --  real photo upload @{vp}")
+    ctx.close()
+
+
+def no_js_photo_upload(browser):
+    """The same upload with JavaScript off: the raw JPEG reaches the server, which cleans it and serves it."""
+    global checked
+    print("== photo upload without JavaScript")
+    # sign in with a JS-on context first, then reuse its cookies with JS off
+    tmp = new_context(browser, "1440")
+    tp = tmp.new_page()
+    ui_new_user(tp, "nojs")
+    state = tmp.storage_state()
+    tmp.close()
+    # reduced motion switches off smooth scrolling, which would otherwise make the submit button look "unstable" to a click
+    ctx = browser.new_context(viewport=VIEWPORTS["1440"], java_script_enabled=False, storage_state=state, reduced_motion="reduce", extra_http_headers={"CF-Connecting-IP": fake_ip()})
+    pg = ctx.new_page()
+    name = "Photo Check NoJS"
+    fill_artist_form_nojs(pg, name, FIXTURES / "real-photo.jpg")
+    pg.click("main button[type=submit]:has-text('Create my profile')")
+    pg.wait_for_load_state("load")
+    checked += 1
+    if "/dashboard" not in pg.url:
+        fail(f"no-JS photo: profile was not created, landed on {pg.url}")
+        ctx.close()
+        return
+    card_box, card = find_card(pg, "/artists?near=Montpelier%2C+VT&radius=10", name)
+    if card_box is None or card.count() == 0:
+        fail("no-JS photo: no <img> on the card")
+    else:
+        pg.wait_for_timeout(500)
+        ok = pg.evaluate("(el) => el.complete && el.naturalWidth > 0", card.first.element_handle())
+        if not ok:
+            fail("no-JS photo: the raw JPEG does not render")
+        else:
+            print("  ok  photo upload without JavaScript")
+    ctx.close()
+
+
+def fill_artist_form_nojs(page, name, photo_path):
+    page.goto(BASE + "/dashboard/artists/new", wait_until="load")
+    page.fill("input[name=name]", name)
+    page.fill("input[name=place]", "Montpelier, VT")
+    page.click("label.choice:has(input[name=genres][value=Folk])")
+    page.fill("textarea[name=bio]", "I play songs in kitchens and barns. A plain, honest bio with enough words to read like a person wrote it.")
+    page.fill("input[name=contact_value]", "photo-check@example.test")
+    page.set_input_files("input[name=photo]", str(photo_path))
+
+
+def initials_fit(browser, states):
+    """D3: the letters of every placeholder tile sit inside the tile, at every rendered size and both widths."""
+    global checked
+    print("== placeholder initials fit")
+    for vp in VIEWPORTS:
+        ctx = new_context(browser, vp, states["demo"])
+        pg = ctx.new_page()
+        for path in ("/dashboard", "/dashboard?profile=v:1", "/artists", "/dashboard/alerts", "/passing-through", "/"):
+            pg.goto(BASE + path, wait_until="networkidle")
+            out = pg.evaluate(
+                """() => [...document.querySelectorAll('.art-a')].filter(a => a.offsetParent !== null).map(a => {
+                    const t = a.querySelector('text.art-initials'); const box = a.getBoundingClientRect();
+                    if (!t) return {bad: 'no <text> initials in a placeholder tile'};
+                    const r = t.getBoundingClientRect();
+                    const pad = 1;
+                    const inside = r.left >= box.left + pad && r.right <= box.right - pad && r.top >= box.top + pad && r.bottom <= box.bottom - pad;
+                    // circular avatars clip to the circle, so the far corners of the letters must be inside it too
+                    const round = a.closest('.avatar-art');
+                    let inCircle = true;
+                    if (round) { const cx = box.left + box.width / 2, cy = box.top + box.height / 2, rad = Math.min(box.width, box.height) / 2; inCircle = [[r.left, r.top], [r.right, r.top], [r.left, r.bottom], [r.right, r.bottom]].every(([x, y]) => Math.hypot(x - cx, y - cy) <= rad); }
+                    return inside && inCircle ? null : {bad: 'letters spill out', w: Math.round(box.width), text: t.textContent, tile: [Math.round(box.width), Math.round(box.height)], letters: [Math.round(r.width), Math.round(r.height)]};
+                }).filter(Boolean)"""
+            )
+            checked += 1
+            if out:
+                fail(f"initials @{vp} {path}: {out[:3]}")
+        ctx.close()
+    print("  ok  initials fit" if not any(f.startswith("initials") for f in failures) else "  --  initials")
 
 
 def finish():
