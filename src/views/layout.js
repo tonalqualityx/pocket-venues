@@ -2,6 +2,7 @@ import { html, raw } from "../lib/html.js";
 import { htmlResponse } from "../lib/http.js";
 import { icon, spriteSheet, csrfInput } from "./components.js";
 import { unseenAlertCount } from "../lib/alerts.js";
+import { turnstileOn } from "../lib/turnstile.js";
 
 export const NOTICES = {
   saved: "Saved.",
@@ -21,6 +22,11 @@ export const NOTICES = {
   resumed: "Alerts are back on.",
   tour_saved: "Your tour is saved.",
   withdrawn: "Hello withdrawn.",
+  invite_withdrawn: "Invite withdrawn. It no longer works.",
+  invite_revoked: "Invite withdrawn.",
+  can_invite_on: "That member can invite people again.",
+  can_invite_off: "Inviting is paused for that member.",
+  moved: "Moved a batch of photos to R2.",
 };
 
 const LOGO = raw(`<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect x="5" y="3" width="22" height="26" rx="11" class="bm-window"/><rect x="9" y="8" width="14" height="17" rx="7" class="bm-glow"/><path d="M16 8v17M9 16.5h14" class="bm-bars"/></svg>`);
@@ -51,7 +57,7 @@ function accountLinks(ctx, counts, mobile) {
 }
 
 export async function page(ctx, opts) {
-  const { title, description, body, scripts = [], bodyClass = "", status = 200, noindex = false, bar = "", accent = "" } = opts;
+  const { title, description, body, scripts = [], bodyClass = "", status = 200, noindex = false, bar = "", accent = "", turnstile = false } = opts;
   const counts = { alerts: 0, hellos: 0 };
   if (ctx.user) {
     counts.alerts = await unseenAlertCount(ctx.env, ctx.user.id);
@@ -114,6 +120,7 @@ ${bar}
     </nav>
   </div>
 </footer>
+${turnstile && turnstileOn(ctx.env) ? raw('<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>') : ""}
 ${scripts.map((s) => html`<script src="${s}" defer></script>`)}
 <script src="/js/app.js" defer></script>
 </body>

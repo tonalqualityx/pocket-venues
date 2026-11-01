@@ -20,7 +20,7 @@ export async function loadSession(env, request) {
   if (!tok || tok.length < 20 || tok.length > 128) return null;
   const hash = await sha256Hex(tok);
   const row = await env.DB.prepare(
-    `SELECT s.id AS session_id, s.csrf, s.expires_at, u.id, u.email, u.display_name, u.role_pref, u.is_admin, u.adult_confirmed_at, u.verified_at, u.created_at
+    `SELECT s.id AS session_id, s.csrf, s.expires_at, u.id, u.email, u.display_name, u.role_pref, u.is_admin, u.can_invite, u.adult_confirmed_at, u.verified_at, u.created_at
      FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`
   ).bind(hash).first();
   if (!row || row.expires_at < nowIso()) return null;
@@ -87,20 +87,23 @@ export async function rateLimit(env, key, limit, windowSec) {
   return (row?.count ?? 1) <= limit;
 }
 
-/**
- * Create a single-use login token and (unless demo) email the link.
- * Returns {limited} or {link, emailed}. The token is stored hashed.
- * Demo mode answers every address the same way. An admin address without DEMO_SHOW_ADMIN_LINK gets a decoy:
- * a link that looks live but can never sign anyone in, so the response does not reveal who is an admin.
- */
-export async function createLoginLink(env, request, email, next) {
+/** Count this sign-in attempt against the per-email and per-network limits. Returns true when it may go ahead. */
+export async function signinAllowed(env, request, email) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const ipKey = "signin:ip:" + (await sha256Hex(ip + ":pv")).slice(0, 32);
   const emailKey = "signin:email:" + (await sha256Hex(email)).slice(0, 32);
   const okEmail = await rateLimit(env, emailKey, SIGNIN_LIMIT, SIGNIN_WINDOW_SEC);
   const okIp = await rateLimit(env, ipKey, SIGNIN_LIMIT, SIGNIN_WINDOW_SEC);
-  if (!okEmail || !okIp) return { limited: true };
+  return okEmail && okIp;
+}
 
+/**
+ * Create a single-use login token and (unless demo) email the link.
+ * The caller has already checked signinAllowed. Returns {link, emailed}. The token is stored hashed.
+ * Demo mode answers every address the same way. An admin address without DEMO_SHOW_ADMIN_LINK gets a decoy:
+ * a link that looks live but can never sign anyone in, so the response does not reveal who is an admin.
+ */
+export async function createLoginLink(env, request, email, next, { inviteId = null } = {}) {
   const demo = String(env.DEMO_MODE) === "true";
   let decoy = 0;
   if (demo) {
@@ -109,8 +112,8 @@ export async function createLoginLink(env, request, email, next) {
   }
   const token = randomToken(32);
   const now = nowIso();
-  await env.DB.prepare(`INSERT INTO login_tokens (token_hash, email, next, created_at, expires_at, decoy) VALUES (?,?,?,?,?,?)`)
-    .bind(await sha256Hex(token), email, safeNext(next), now, addMinutes(now, TOKEN_MINUTES), decoy)
+  await env.DB.prepare(`INSERT INTO login_tokens (token_hash, email, next, created_at, expires_at, decoy, invite_id) VALUES (?,?,?,?,?,?,?)`)
+    .bind(await sha256Hex(token), email, safeNext(next), now, addMinutes(now, TOKEN_MINUTES), decoy, inviteId)
     .run();
   const link = `${siteOrigin(env, request)}/auth/verify?token=${token}`;
 
@@ -123,12 +126,12 @@ export async function createLoginLink(env, request, email, next) {
   return { link: null, emailed: true };
 }
 
-/** Atomically spend a login token. Returns {email, next} or null. */
+/** Atomically spend a login token. Returns {email, next, invite_id} or null. */
 export async function spendLoginToken(env, token) {
   if (!token || token.length < 20 || token.length > 128) return null;
   const now = nowIso();
   const row = await env.DB.prepare(
-    `UPDATE login_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING email, next, decoy`
+    `UPDATE login_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING email, next, decoy, invite_id`
   ).bind(now, await sha256Hex(token), now).first();
   if (!row || row.decoy) return null; // a decoy is spent like any other token but never signs anyone in
   return row;

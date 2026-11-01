@@ -8,6 +8,7 @@ import { wordCount } from "../lib/validate.js";
 import { page, notFound } from "../views/layout.js";
 import { artistMedia, venueMedia, icon, demoBadge, csrfInput, emptyState, genreChips } from "../views/components.js";
 import { artistArt } from "../lib/art.js";
+import { inviteOnly, invitesLeft } from "../lib/invites.js";
 import { mutation, requireUser, idParam } from "./util.js";
 
 function artistChecklist(a, tours) {
@@ -89,6 +90,13 @@ export async function dashboardPage(ctx) {
       </div></article>`;
   }
 
+  let invite = "";
+  if (inviteOnly(ctx.env)) {
+    const left = await invitesLeft(ctx.env, ctx.user);
+    const sub = ctx.user.can_invite === 0 ? "Inviting is paused on your account" : left === null ? "Bring in people you would vouch for" : `${left} ${left === 1 ? "invite" : "invites"} left`;
+    invite = html`<a class="quick" href="/invites">${icon("plus")}<span><strong>Invite someone</strong><span class="muted">${sub}</span></span></a>`;
+  }
+
   const body = html`<section class="wrap section dash">
     <h1 class="h1">Hi ${first}</h1>
     ${all.length ? html`<nav class="switcher" aria-label="Your profiles"><ul>
@@ -97,7 +105,7 @@ export async function dashboardPage(ctx) {
       <li><a class="avatar-chip avatar-add" href="/dashboard/venues/new">${icon("plus")}<span class="avatar-text"><span class="avatar-name">Venue</span><span class="avatar-kind">Add</span></span></a></li>
     </ul></nav>` : ""}
     ${panel}
-    ${all.length ? html`<div class="quicklinks"><a class="quick" href="/dashboard/hellos">${icon("mail")}<span><strong>Hellos</strong><span class="muted">Notes from people who want to connect</span></span></a><a class="quick" href="/dashboard/alerts">${icon("bell")}<span><strong>Touring alerts</strong><span class="muted">Artists passing near your spaces</span></span></a><a class="quick" href="/safety">${icon("shield")}<span><strong>Safety guide</strong><span class="muted">Before you meet anyone</span></span></a></div>` : ""}
+    ${all.length || invite ? html`<div class="quicklinks">${all.length ? html`<a class="quick" href="/dashboard/hellos">${icon("mail")}<span><strong>Hellos</strong><span class="muted">Notes from people who want to connect</span></span></a><a class="quick" href="/dashboard/alerts">${icon("bell")}<span><strong>Touring alerts</strong><span class="muted">Artists passing near your spaces</span></span></a><a class="quick" href="/safety">${icon("shield")}<span><strong>Safety guide</strong><span class="muted">Before you meet anyone</span></span></a>` : ""}${invite}</div>` : ""}
   </section>`;
   return page(ctx, { title: "Dashboard", body, noindex: true });
 }

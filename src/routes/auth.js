@@ -1,21 +1,34 @@
 import { html, raw } from "../lib/html.js";
 import { redirect } from "../lib/http.js";
-import { createLoginLink, spendLoginToken, tokenEmail, upsertUserOnLogin, startSession, endSession, clearSessionCookie, safeNext, EMAIL_RE } from "../lib/auth.js";
+import { createLoginLink, signinAllowed, spendLoginToken, tokenEmail, upsertUserOnLogin, startSession, endSession, clearSessionCookie, safeNext, EMAIL_RE } from "../lib/auth.js";
+import { inviteOnly, findValidInvite, claimInvite, releaseInvite } from "../lib/invites.js";
+import { verifyTurnstile, TURNSTILE_FAIL_MESSAGE } from "../lib/turnstile.js";
+import { nowIso } from "../lib/dates.js";
 import { Fields } from "../lib/validate.js";
 import { page, errorPage } from "../views/layout.js";
-import { textField, checkField, choiceGroup, errorSummary, csrfInput, icon } from "../views/components.js";
+import { textField, checkField, choiceGroup, errorSummary, csrfInput, icon, turnstileWidget } from "../views/components.js";
 import { mutation, halt } from "./util.js";
 
 const MIN_FILL = 2;
 
-function signinForm(ctx, { email = "", next = "", error = "" } = {}) {
+const heading = (ctx) => (inviteOnly(ctx.env) ? "Sign in" : "Sign in or make an account");
+
+/** Shown under the sign-in form and the "check your email" answer, so nobody can tell members from non-members. */
+const inviteLine = (ctx) =>
+  inviteOnly(ctx.env)
+    ? html`<p class="small muted">New here? Pocket Venues is invite-only for now. Ask a member for an invite, or join the waitlist at <a href="https://pocketvenues.com" rel="noopener">pocketvenues.com</a>.</p>`
+    : "";
+
+function signinForm(ctx, { email = "", next = "", error = "", invite = "" } = {}) {
   const ts = Math.floor(Date.now() / 1000);
   return html`<form class="stack" method="post" action="/signin" novalidate>
     ${error ? html`<div class="error-summary" role="alert" tabindex="-1" data-focus-me><p>${error}</p></div>` : ""}
     ${textField({ name: "email", label: "Your email address", type: "email", value: email, autocomplete: "email", inputmode: "email", required: true, hint: "We will send you a link. No password to remember." })}
     <input type="hidden" name="next" value="${next}">
+    <input type="hidden" name="invite" value="${invite}">
     <input type="hidden" name="_ts" value="${ts}">
     <div class="hp" aria-hidden="true"><label>Leave this field empty<input type="text" name="_hp" value="" tabindex="-1" autocomplete="off"></label></div>
+    ${turnstileWidget(ctx, "signin", "Signing in")}
     <button class="btn btn-primary btn-block" type="submit">Email me a sign-in link</button>
   </form>`;
 }
@@ -26,10 +39,47 @@ export async function signinPage(ctx) {
   return page(ctx, {
     title: "Sign in",
     noindex: true,
+    turnstile: true,
     body: html`<section class="wrap auth-wrap"><div class="auth-card">
-      <h1 class="h2">Sign in or make an account</h1>
-      <p class="muted">One link, one click. The same page works for both.</p>
+      <h1 class="h2">${heading(ctx)}</h1>
+      <p class="muted">${inviteOnly(ctx.env) ? "One link, one click." : "One link, one click. The same page works for both."}</p>
       ${signinForm(ctx, { next })}
+      ${inviteLine(ctx)}
+      <p class="small muted">By continuing you confirm you are 18 or older. Read our <a href="/safety">safety guide</a> before you meet anyone.</p>
+    </div></section>`,
+  });
+}
+
+function invalidInvitePage(ctx) {
+  return page(ctx, {
+    title: "This invite does not work",
+    status: 410,
+    noindex: true,
+    body: html`<section class="wrap auth-wrap"><div class="auth-card">
+      <h1 class="h2">This invite link does not work</h1>
+      <p>It may have been used, expired or withdrawn. Ask the person who sent it for a new one.</p>
+      <p><a class="btn btn-primary" href="/signin">Sign in</a></p>
+    </div></section>`,
+  });
+}
+
+/** An invite link: names the inviter and shows the same sign-in form, carrying the code. */
+export async function joinPage(ctx) {
+  if (ctx.user) return redirect("/dashboard");
+  if (!inviteOnly(ctx.env)) return redirect("/signin");
+  const invite = await findValidInvite(ctx.env, ctx.url.searchParams.get("code"));
+  if (!invite) return invalidInvitePage(ctx);
+  const who = invite.inviter_name || "A Pocket Venues member";
+  return page(ctx, {
+    title: "You are invited",
+    noindex: true,
+    turnstile: true,
+    body: html`<section class="wrap auth-wrap"><div class="auth-card">
+      <p class="eyebrow">You are invited</p>
+      <h1 class="h2">${who} invited you to Pocket Venues</h1>
+      ${invite.note ? html`<blockquote class="invite-note">${invite.note}</blockquote>` : ""}
+      <p class="muted">Pocket Venues is a free place for musicians and people with a room to find each other. Enter your email and we will send you a link to start.</p>
+      ${signinForm(ctx, { invite: ctx.url.searchParams.get("code") })}
       <p class="small muted">By continuing you confirm you are 18 or older. Read our <a href="/safety">safety guide</a> before you meet anyone.</p>
     </div></section>`,
   });
@@ -40,6 +90,7 @@ export async function signinPost(ctx) {
   const f = new Fields(form);
   const email = f.get("email").toLowerCase();
   const next = safeNext(f.get("next")) || "";
+  const code = f.get("invite");
 
   // Honeypot: a person never sees this field. Look like success, do nothing.
   if (f.get("_hp") !== "") return checkPage(ctx, { link: null, emailed: true, email });
@@ -47,19 +98,35 @@ export async function signinPost(ctx) {
   const ts = parseInt(f.get("_ts"), 10) || 0;
   const age = Math.floor(Date.now() / 1000) - ts;
   if (ts <= 0 || age < MIN_FILL || age > 86400) {
-    return page(ctx, { title: "Sign in", status: 400, noindex: true, body: html`<section class="wrap auth-wrap"><div class="auth-card"><h1 class="h2">That was quick</h1><p>${age < 0 || age > 86400 || !ts ? "This page is out of date. Please reload it and try again." : "Please take a breath and try again."}</p>${signinForm(ctx, { email, next })}</div></section>` });
+    return page(ctx, { title: "Sign in", status: 400, noindex: true, turnstile: true, body: html`<section class="wrap auth-wrap"><div class="auth-card"><h1 class="h2">That was quick</h1><p>${age < 0 || age > 86400 || !ts ? "This page is out of date. Please reload it and try again." : "Please take a breath and try again."}</p>${signinForm(ctx, { email, next, invite: code })}</div></section>` });
   }
   if (!EMAIL_RE.test(email) || email.length > 254) {
-    return page(ctx, { title: "Sign in", status: 422, noindex: true, body: html`<section class="wrap auth-wrap"><div class="auth-card"><h1 class="h2">Sign in or make an account</h1>${signinForm(ctx, { email, next, error: "That email address does not look right." })}</div></section>` });
+    return page(ctx, { title: "Sign in", status: 422, noindex: true, turnstile: true, body: html`<section class="wrap auth-wrap"><div class="auth-card"><h1 class="h2">${heading(ctx)}</h1>${signinForm(ctx, { email, next, invite: code, error: "That email address does not look right." })}</div></section>` });
   }
-  const res = await createLoginLink(ctx.env, ctx.request, email, next);
-  if (res.limited) {
+  const human = await verifyTurnstile(ctx.env, ctx.request, form, "signin");
+  if (!human.ok) {
+    return page(ctx, { title: "Sign in", status: 422, noindex: true, turnstile: true, body: html`<section class="wrap auth-wrap"><div class="auth-card"><h1 class="h2">${heading(ctx)}</h1>${signinForm(ctx, { email, next, invite: code, error: TURNSTILE_FAIL_MESSAGE })}</div></section>` });
+  }
+  if (!(await signinAllowed(ctx.env, ctx.request, email))) {
     return page(ctx, { title: "Too many tries", status: 429, noindex: true, body: html`<section class="wrap auth-wrap"><div class="auth-card"><h1 class="h2">Too many tries</h1><p>We have sent a few links to this address or network already. Please wait about 15 minutes, then try again. The newest link we sent still works.</p></div></section>` });
   }
+
+  // Invites only gate account creation. A member signs in as always; a stranger needs a good code.
+  let inviteId = null;
+  if (inviteOnly(ctx.env)) {
+    const member = await ctx.env.DB.prepare(`SELECT 1 AS x FROM users WHERE email = ?`).bind(email).first();
+    if (!member) {
+      const invite = code ? await findValidInvite(ctx.env, code) : null;
+      // No invite: create no token and send nothing, but answer exactly like a real sign-in so the form reveals nothing.
+      if (!invite) return checkPage(ctx, { link: null, emailed: true, email, unknown: true });
+      inviteId = invite.id;
+    }
+  }
+  const res = await createLoginLink(ctx.env, ctx.request, email, next, { inviteId });
   return checkPage(ctx, { link: res.link, emailed: res.emailed, email });
 }
 
-function checkPage(ctx, { link, emailed, email }) {
+function checkPage(ctx, { link, emailed, email, unknown = false }) {
   const demo = String(ctx.env.DEMO_MODE) === "true";
   let rel = null;
   if (link) {
@@ -72,9 +139,12 @@ function checkPage(ctx, { link, emailed, email }) {
     body: html`<section class="wrap auth-wrap"><div class="auth-card">
       <h1 class="h2">${demo ? "Your demo sign-in link" : "Check your email"}</h1>
       ${demo
-        ? html`<p>This is a demo, so no email is sent. Use the link below to sign in as <strong>${email}</strong>.</p>
+        ? unknown
+          ? html`<p>That address does not have an account. Pocket Venues is invite-only for now.</p>`
+          : html`<p>This is a demo, so no email is sent. Use the link below to sign in as <strong>${email}</strong>.</p>
             ${rel ? html`<p><a class="btn btn-primary btn-block" data-demo-link href="${rel}">Open my sign-in link</a></p><p class="small muted">The link works once and lasts 15 minutes.</p>` : html`<p class="muted">That account is not available in the demo.</p>`}`
         : html`<p>If <strong>${email}</strong> is a good address, a sign-in link is on its way. It works once and lasts 15 minutes.</p><p class="small muted">Nothing arrived? Check spam, or try again in a minute.</p>`}
+      ${inviteLine(ctx)}
     </div></section>`,
   });
 }
@@ -102,7 +172,19 @@ export async function verifyPost(ctx) {
   const token = String(form.get("token") || "");
   const spent = await spendLoginToken(ctx.env, token);
   if (!spent) return errorPage(ctx, 400, "That link did not work", "Sign-in links work once and expire after 15 minutes. Head back and ask for a new one.");
-  const user = await upsertUserOnLogin(ctx.env, spent.email);
+  let user = await ctx.env.DB.prepare(`SELECT * FROM users WHERE email = ?`).bind(spent.email).first();
+  if (!user && inviteOnly(ctx.env)) {
+    // A new account. Spend the invite first (atomic), then create the user. An existing account never spends an invite.
+    const inviter = spent.invite_id ? await claimInvite(ctx.env, spent.invite_id) : null;
+    if (!inviter) return invalidInvitePage(ctx);
+    const now = nowIso();
+    const made = await ctx.env.DB.prepare(`INSERT OR IGNORE INTO users (email, created_at, invited_by) VALUES (?,?,?)`).bind(spent.email, now, inviter).run();
+    if (!made.meta.changes) await releaseInvite(ctx.env, spent.invite_id); // the account appeared in between: sign in, keep the invite
+    user = await upsertUserOnLogin(ctx.env, spent.email);
+    if (made.meta.changes) await ctx.env.DB.prepare(`UPDATE invites SET used_by_user_id = ? WHERE id = ?`).bind(user.id, spent.invite_id).run();
+  } else {
+    user = await upsertUserOnLogin(ctx.env, spent.email);
+  }
   const { cookie } = await startSession(ctx.env, user.id);
   const dest = user.adult_confirmed_at ? safeNext(spent.next) || "/dashboard" : "/welcome";
   return redirect(dest, { cookies: [cookie] });

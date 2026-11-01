@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -27,6 +27,16 @@ VIEWPORTS = {"1440": {"width": 1440, "height": 900}, "390": {"width": 390, "heig
 
 failures = []
 checked = 0
+
+
+def go(page, url):
+    """goto, then wait for the network to settle. Pages with a Turnstile widget never go fully idle, so cap the wait."""
+    resp = page.goto(url, wait_until="load")
+    try:
+        page.wait_for_load_state("networkidle", timeout=4000)
+    except PWTimeout:
+        pass
+    return resp
 
 
 def fail(msg):
@@ -45,10 +55,13 @@ def new_context(browser, vp, state=None):
         is_mobile=(vp == "390"),
         has_touch=(vp == "390"),
         storage_state=state,
-        # A spoofed CF-Connecting-IP only works locally; Cloudflare answers 1000 on the real edge.
-        extra_http_headers={"CF-Connecting-IP": fake_ip()} if "127.0.0.1" in BASE or "localhost" in BASE else {},
         reduced_motion="reduce",
     )
+    if "127.0.0.1" in BASE or "localhost" in BASE:
+        # A spoofed CF-Connecting-IP only works locally; Cloudflare answers 1000 on the real edge.
+        # Send it to our own server only: on a cross-origin request (the Turnstile widget) a custom header breaks the preflight.
+        ip = fake_ip()
+        ctx.route(BASE + "/**", lambda route: route.continue_(headers={**route.request.headers, "CF-Connecting-IP": ip}))
     key = os.environ.get("PREVIEW_KEY")
     if key:  # private preview gate: get the pv_preview cookie before anything else
         page = ctx.new_page()
@@ -70,7 +83,7 @@ def check_page(page, name, path, vp, expect=200, shot=True, do_axe=True):
     bag = {"console": [], "failed": [], "bad": []}
     attach_listeners(page, bag)
     label = f"{name} @{vp}"
-    resp = page.goto(BASE + path, wait_until="networkidle")
+    resp = go(page, BASE + path)
     page.wait_for_timeout(150)
     checked += 1
     status = resp.status if resp else None
@@ -113,11 +126,39 @@ def check_page(page, name, path, vp, expect=200, shot=True, do_axe=True):
     return resp
 
 
-def ui_sign_in(page, email):
-    """Real sign-in through the form: demo mode shows the link on screen."""
-    page.goto(BASE + "/signin", wait_until="networkidle")
+# Browser state of a member who can invite (the admin, or the demo account when no admin session exists). Set in main().
+INVITER = {"state": None}
+DEMO_INVITE = "/join?code=demo-invite-open-door-0001"  # the waiting invite in seed/demo.sql, never consumed here
+
+
+def wait_turnstile(page):
+    """Turnstile (always-pass test key locally) fills a hidden input once the widget has run. Submit only after that."""
+    page.wait_for_function(
+        "() => { const i = document.querySelector('input[name=\"cf-turnstile-response\"]'); return !!i && i.value.length > 0; }",
+        timeout=30000,
+    )
+
+
+def make_invite(browser):
+    """A fresh invite link, made through the real /invites form by a member who can invite."""
+    ctx = new_context(browser, "1440", INVITER["state"])
+    pg = ctx.new_page()
+    go(pg, BASE + "/invites")
+    pg.fill("input[name=email]", f"invitee-{int(time.time())}-{random.randint(1000, 9999)}@example.test")
+    wait_turnstile(pg)
+    pg.click("main form button[type=submit]")
+    pg.wait_for_selector("[data-invite-link]")
+    link = pg.input_value("[data-invite-link]")
+    ctx.close()
+    return link.replace(BASE, "")
+
+
+def ui_sign_in(page, email, via="/signin"):
+    """Real sign-in through the form: demo mode shows the link on screen. via is /signin or an invite's /join link."""
+    go(page, BASE + via)
     page.fill("input[name=email]", email)
     page.wait_for_timeout(2300)  # the form refuses a submit faster than 2 seconds
+    wait_turnstile(page)
     page.click("main button[type=submit]")
     page.wait_for_selector("[data-demo-link]")
     link = page.get_attribute("[data-demo-link]", "href")
@@ -150,7 +191,7 @@ def main():
                 state = {"cookies": [{"name": "pv_session", "value": cache[key], "domain": host, "path": "/", "httpOnly": True, "secure": True, "sameSite": "Lax", "expires": -1}], "origins": []}
                 ctx = new_context(browser, "1440", state)
                 pg = ctx.new_page()
-                pg.goto(BASE + "/dashboard", wait_until="networkidle")
+                go(pg, BASE + "/dashboard")
                 ok = pg.url.rstrip("/").endswith("/dashboard")
                 ctx.close()
                 if not ok:
@@ -170,10 +211,12 @@ def main():
                 ctx.close()
             states[who] = state
 
+        INVITER["state"] = states.get("admin") or states["demo"]
+
         # discover ids from the demo dashboard
         ctx = new_context(browser, "1440", states["demo"])
         pg = ctx.new_page()
-        pg.goto(BASE + "/dashboard", wait_until="networkidle")
+        go(pg, BASE + "/dashboard")
         html = pg.content()
         artist_ids = re.findall(r"profile=a:(\d+)", html)
         venue_ids = re.findall(r"profile=v:(\d+)", html)
@@ -181,13 +224,13 @@ def main():
             fail("demo user has no profiles; run scripts/dev-reset.sh")
             return finish()
         aid, vid = artist_ids[0], venue_ids[0]
-        pg.goto(BASE + f"/dashboard?profile=a:{aid}", wait_until="networkidle")
+        go(pg, BASE + f"/dashboard?profile=a:{aid}")
         tour_ids = re.findall(r"/dashboard/tours/(\d+)/edit", pg.content())
-        pg.goto(BASE + "/venues?radius=250", wait_until="networkidle")
+        go(pg, BASE + "/venues?radius=250")
         vslug = re.search(r'href="/v/([a-z0-9-]+)"', pg.content()).group(1)
-        pg.goto(BASE + "/artists?radius=250", wait_until="networkidle")
+        go(pg, BASE + "/artists?radius=250")
         aslug = re.findall(r'href="/a/([a-z0-9-]+)"', pg.content())
-        pg.goto(BASE + "/passing-through?radius=250", wait_until="networkidle")
+        go(pg, BASE + "/passing-through?radius=250")
         pub_tour = re.search(r'href="/t/(\d+)"', pg.content()).group(1)
         ctx.close()
         # profiles with embeds and tours make good screenshots
@@ -210,6 +253,8 @@ def main():
             ("venue profile barn", f"/v/{v_barn}", 200),
             ("tour", f"/t/{pub_tour}", 200),
             ("signin", "/signin", 200),
+            ("join valid", DEMO_INVITE, 200),
+            ("join invalid", "/join?code=not-a-real-invite-code-0000", 410),
             ("safety", "/safety", 200),
             ("faq", "/faq", 200),
             ("about", "/about", 200),
@@ -230,10 +275,11 @@ def main():
             ("hellos sent", "/dashboard/hellos?tab=sent", 200),
             ("hello new", f"/hello/new?to=a:{a_tour}", 200),
             ("hello new venue", "/hello/new?to=v:ames-porch", 200),
+            ("invites", "/invites", 200),
             ("report", f"/report?type=artist&id=3", 200),
             ("own artist public view", f"/a/{a_main}", 200),
         ]
-        admin_pages = [("admin reports", "/admin/reports", 200)]
+        admin_pages = [("admin reports", "/admin/reports", 200), ("admin invites", "/admin/invites", 200), ("admin photos", "/admin/photos", 200)]
 
         for vp in VIEWPORTS:
             print(f"== viewport {vp}")
@@ -243,9 +289,11 @@ def main():
                 check_page(pg, name, path, vp, expect=status)
             # sign-in sent page + verify page + welcome + empty dashboard, with a brand-new user
             email = f"smoke-{int(time.time())}-{random.randint(100, 999)}@example.test"
-            pg.goto(BASE + "/signin", wait_until="networkidle")
+            join = make_invite(browser)
+            check_page(pg, "join", join, vp)
             pg.fill("input[name=email]", email)
             pg.wait_for_timeout(2300)
+            wait_turnstile(pg)
             pg.click("main button[type=submit]")
             pg.wait_for_selector("[data-demo-link]")
             # the sent page is a POST response; check it in place
@@ -316,7 +364,7 @@ def behaviour(browser, states, aid, vid):
     pg = ctx.new_page()
     errs = []
     pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
-    pg.goto(BASE + "/", wait_until="networkidle")
+    go(pg, BASE + "/")
     # mobile menu opens and links work
     pg.click("summary.menu-btn")
     if not pg.is_visible(".menu-panel a[href='/venues']"):
@@ -332,7 +380,7 @@ def behaviour(browser, states, aid, vid):
     if not pg.is_visible("text=Kind of space"):
         fail("filters did not open")
     # skip link is first tab stop and moves focus
-    pg.goto(BASE + "/artists", wait_until="networkidle")
+    go(pg, BASE + "/artists")
     pg.keyboard.press("Tab")
     if pg.evaluate("document.activeElement.className") != "skip":
         fail("skip link is not the first tab stop")
@@ -340,13 +388,13 @@ def behaviour(browser, states, aid, vid):
     if pg.evaluate("document.activeElement.id") != "main":
         fail("skip link did not move focus to main")
     # focus ring is visible on links and buttons
-    pg.goto(BASE + "/signin", wait_until="networkidle")
+    go(pg, BASE + "/signin")
     pg.focus("input[name=email]")
     ol = pg.evaluate("getComputedStyle(document.activeElement).outlineStyle + ' ' + getComputedStyle(document.activeElement).outlineWidth")
     if "none" in ol:
         fail(f"no visible focus style on the email field ({ol})")
     # tap targets: every button and link in the header and the main controls is at least 44px high
-    pg.goto(BASE + "/venues", wait_until="networkidle")
+    go(pg, BASE + "/venues")
     small = pg.evaluate(
         """() => [...document.querySelectorAll('main a.btn, main button, main .choice span, header a.btn, summary')]
             .filter(e => e.offsetParent !== null).map(e => [e.textContent.trim().slice(0, 24), Math.round(e.getBoundingClientRect().height)]).filter(x => x[1] < 44)"""
@@ -358,7 +406,7 @@ def behaviour(browser, states, aid, vid):
     # click-to-load embed (desktop)
     ctx = new_context(browser, "1440")
     pg = ctx.new_page()
-    pg.goto(BASE + "/a/juniper-hollow", wait_until="networkidle")
+    go(pg, BASE + "/a/juniper-hollow")
     if pg.locator("iframe").count() != 0:
         fail("an embed iframe loaded before anyone pressed play")
     if pg.locator("figure.embed .embed-poster").count():
@@ -371,7 +419,7 @@ def behaviour(browser, states, aid, vid):
     else:
         fail("juniper-hollow has no embed poster")
     # place autocomplete fills the datalist
-    pg.goto(BASE + "/venues", wait_until="networkidle")
+    go(pg, BASE + "/venues")
     pg.fill("#near", "")
     pg.type("#near", "Burlin", delay=30)
     pg.wait_for_timeout(700)
@@ -399,15 +447,27 @@ def behaviour(browser, states, aid, vid):
     pg.wait_for_load_state("load")
     if "/artists" not in pg.url:
         fail("home search does not route to artists without JavaScript")
+    # Turnstile cannot run without JavaScript: the sign-in form says so, and a submit fails politely instead of signing anyone in
+    pg.goto(BASE + "/signin", wait_until="load")
+    if pg.locator(".cf-turnstile").count():
+        if "needs JavaScript turned on" not in pg.inner_text("main"):
+            fail("sign-in without JavaScript does not say it needs JavaScript")
+        pg.fill("input[name=email]", f"nojs-signin-{int(time.time())}@example.test")
+        pg.wait_for_timeout(2300)
+        pg.click("main button[type=submit]")
+        pg.wait_for_load_state("load")
+        if "We could not check that you are a person" not in pg.inner_text("main") or pg.locator("[data-demo-link]").count():
+            fail("sign-in without JavaScript should fail politely when Turnstile is on")
     ctx.close()
 
 
 def ui_new_user(page, label):
     """A brand-new, welcomed account made through the real forms."""
     email = f"{label}-{int(time.time())}-{random.randint(1000, 9999)}@example.test"
-    page.goto(BASE + "/signin", wait_until="networkidle")
+    go(page, BASE + make_invite(page.context.browser))
     page.fill("input[name=email]", email)
     page.wait_for_timeout(2300)
+    wait_turnstile(page)
     page.click("main button[type=submit]")
     page.wait_for_selector("[data-demo-link]")
     page.click("[data-demo-link]")
@@ -434,7 +494,7 @@ def image_ok(page, locator):
 def find_card(page, path, name):
     """Open a browse list and page through it until the card with this name shows up (a used database has many profiles)."""
     for n in range(1, 12):
-        page.goto(BASE + path + ("" if n == 1 else f"&page={n}"), wait_until="networkidle")
+        go(page, BASE + path + ("" if n == 1 else f"&page={n}"))
         img = page.locator(f"article.card:has-text('{name}') img")
         card = page.locator(f"article.card:has-text('{name}')")
         if card.count():
@@ -445,7 +505,7 @@ def find_card(page, path, name):
 
 
 def fill_artist_form(page, name, photo_path):
-    page.goto(BASE + "/dashboard/artists/new", wait_until="networkidle")
+    go(page, BASE + "/dashboard/artists/new")
     page.fill("input[name=name]", name)
     page.fill("input[name=place]", "Montpelier, VT")
     page.click("label.choice:has(input[name=genres][value=Folk])")
@@ -507,7 +567,7 @@ def real_photo_upload(browser, vp):
     if hero.count() == 0 or not image_ok(pg, hero.first):
         fail(f"real photo @{vp}: the profile page image did not render")
     # a venue with a photo too
-    pg.goto(BASE + "/dashboard/venues/new", wait_until="networkidle")
+    go(pg, BASE + "/dashboard/venues/new")
     vname = f"Photo Parlor {vp}"
     pg.fill("input[name=name]", vname)
     pg.fill("input[name=place]", "Montpelier, VT")
@@ -527,7 +587,7 @@ def real_photo_upload(browser, vp):
         ctx.close()
         return
     vlink = vbox.locator("a.card-link").first.get_attribute("href")
-    pg.goto(BASE + vlink, wait_until="networkidle")
+    go(pg, BASE + vlink)
     vhero = pg.locator("main .art-photo img")
     if vhero.count() == 0 or not image_ok(pg, vhero.first):
         fail(f"real photo @{vp}: the venue page photo did not render")
@@ -593,7 +653,7 @@ def initials_fit(browser, states):
         ctx = new_context(browser, vp, states["demo"])
         pg = ctx.new_page()
         for path in ("/dashboard", "/dashboard?profile=v:1", "/artists", "/dashboard/alerts", "/passing-through", "/"):
-            pg.goto(BASE + path, wait_until="networkidle")
+            go(pg, BASE + path)
             out = pg.evaluate(
                 """() => [...document.querySelectorAll('.art-a')].filter(a => a.offsetParent !== null).map(a => {
                     const t = a.querySelector('text.art-initials'); const box = a.getBoundingClientRect();

@@ -10,7 +10,7 @@ vanilla JS for enhancement only. **Zero npm dependencies** (`package.json` has s
 ## Run it locally
 
 ```
-cp .dev.vars.example .dev.vars   # once: SITE_URL for local origin checks, and DEMO_SHOW_ADMIN_LINK for the admin test account
+cp .dev.vars.example .dev.vars   # once: SITE_URL for local origin checks, DEMO_SHOW_ADMIN_LINK for the admin test account, Turnstile test keys
 bash scripts/qa.sh               # the whole gate: reset -> start dev -> smoke (screenshots) -> node tests -> stop dev
 ```
 
@@ -32,16 +32,17 @@ The preview-gate tests (`tests/gate.test.mjs`) start their own second `wrangler 
 `PREVIEW_KEY` set and a separate, migrations-only database in `.wrangler/state-gate`, and stop it when the suite ends.
 
 Sign in as `demo@pocketvenues.com` (owns 2 artist and 2 venue profiles, has alerts and hellos) or
-`admin@pocketvenues.com` (sees `/admin/reports`). With `DEMO_MODE=true` the sign-in link is shown on screen and no email is sent.
+`admin@pocketvenues.com` (sees `/admin/reports`, `/admin/invites`, `/admin/photos`). Strangers need an invite: the admin makes one on `/invites`,
+or open `/join?code=demo-invite-open-door-0001` from the seed. With `DEMO_MODE=true` the sign-in link is shown on screen and no email is sent.
 
 ## Layout
 
 ```
 wrangler.jsonc          Worker, ASSETS (run_worker_first), D1 DB, send_email EMAIL, cron 13:00 UTC, vars
-migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes)
+migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column)
 src/index.js            router, fetch + scheduled handlers
 src/lib/                html (the one escaping helper), auth, gate (preview wall), body (streamed size limit), images (metadata stripping),
-                        cleanup, geo, validate, embeds, art, alerts, queries, email, dates
+                        cleanup, geo, validate, embeds, art, alerts, queries, email, dates, invites, turnstile, photos (R2)
 src/routes/             one module per area; src/views/ layout, components, profile pages, editors
 public/                 css, js (progressive enhancement), self-hosted fonts (OFL.txt included)
 scripts/                dev-reset/start/stop, places-sql.py, demo-seed.mjs
@@ -60,7 +61,31 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 4. Keep `DEMO_MODE=true` and `DEMO_SHOW_ADMIN_LINK=false` on any shared preview. `DEMO_MODE=false` sends real email. `SITE_URL` already
    points at the preview; change it with any custom domain, because origin checks and digest links use it.
 5. `wrangler deploy`. Nothing in this repo deploys, touches DNS, or uses `--remote`.
-6. **Before launch (not preview): move photos from D1 to R2.** Images are base64 in `images.data`, which is fine for a prototype and wrong at scale.
+6. **Round 2 switches** (details below): apply migration `0003_invites.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
+
+### Round 2 config
+
+| Var / secret | What it does |
+|---|---|
+| `INVITE_ONLY` | `"true"` (default in `wrangler.jsonc`): new accounts need an invite. Anything else: open signup, as in round 1. |
+| `INVITES_PER_MEMBER` | `"5"`: invites a member may have waiting or used at once. Admins have no limit. |
+| `TURNSTILE_SITE_KEY` | Public site key. **Empty in `wrangler.jsonc` = Turnstile off.** |
+| `TURNSTILE_SECRET` | Secret for siteverify. Never in a file: `wrangler secret put TURNSTILE_SECRET`. |
+| `FROM_EMAIL` | `hello@pocketvenues.com` (Email Sending is enabled on that zone). `DEMO_MODE=true` still means nothing is sent. |
+
+**Turnstile.** Locally the dev scripts and `.dev.vars.example` use Cloudflare's documented always-pass test keys
+(site `1x00000000000000000000AA`, secret `1x0000000000000000000000000000000AA`). They are public values, not credentials. To turn it on for the preview:
+create a Turnstile widget for the workers.dev hostname (and later pocketvenues.com) in the Cloudflare dashboard, put the site key in
+`TURNSTILE_SITE_KEY` in `wrangler.jsonc`, then `wrangler secret put TURNSTILE_SECRET`. With a real key the server also checks that the widget's
+`action` and `hostname` match. Turnstile needs JavaScript, so signing in without JavaScript says so and fails politely while it is on.
+
+**R2 photos.** The binding `PHOTOS` points at bucket `pocket-venues-photos`. Local dev simulates it, no account needed. Before the first deploy:
+`wrangler r2 bucket create pocket-venues-photos`. Without the binding the app still works and keeps new photos in D1. After deploying with the
+bucket, sign in as an admin, open `/admin/photos` and press "Move the next 20 to R2" until none are left (it is safe to repeat).
+
+**Invites.** Admins make founders' invites on `/invites` with no limit. `/admin/invites` shows who invited whom and can pause a member's inviting
+or withdraw any invite. The seed's waiting invite (`/join?code=demo-invite-open-door-0001`) is a public demo code: it exists only where
+`seed/demo.sql` was loaded, so do not load the demo seed on a database that should stay closed.
 
 ## Security notes (all covered by tests)
 
@@ -71,8 +96,9 @@ Demo mode answers every email the same way (an admin gets a decoy link unless `D
 ownership in SQL (`WHERE id = ? AND user_id = ?`), checks `Origin` against exactly SITE_URL's origin, and checks a per-session CSRF token.
 Request bodies are size-limited while they stream (no Content-Length is refused). All text goes through `html` tagged templates. Embed URLs are
 rebuilt from an allowlist. Strict CSP (no inline script or style). Public queries list their columns, so `private_address`, `contact_value`
-and owner email cannot ride along. Sign-in is limited to 5 per email and 5 per IP per 15 minutes, plus honeypot and a 2 second minimum fill time.
-Uploads: WebP/JPEG/PNG only, 400 KB, parsed and rewritten without metadata on the server, stored under a random 128-bit key and served only
+and owner email cannot ride along. Sign-in is limited to 5 per email and 5 per IP per 15 minutes, plus honeypot, a 2 second minimum fill time and Turnstile (fails closed). Invite codes are 128-bit, stored only as a hash,
+single use and spent atomically; a stranger without one gets no token and the same answer as a member.
+Uploads: WebP/JPEG/PNG only, 400 KB, parsed and rewritten without metadata on the server, stored in R2 (or D1 without the binding) under a random 128-bit key and served only
 for a visible profile or to its owner. Caps: 5 artist and 5 venue profiles per person, 20 photo uploads and 10 hellos per day, 10 reports per day.
 
 ## Assumptions
@@ -97,8 +123,11 @@ for a visible profile or to its owner. Caps: 5 artist and 5 venue profiles per p
 - **Bandcamp** needs a numeric id for a real embed, which is not in a page URL. Page URLs render as a plain "Listen on Bandcamp" link;
   pasted `bandcamp.com/EmbeddedPlayer/album=...` URLs become click-to-load players. Seeded Spotify, YouTube and SoundCloud links are
   format-valid placeholders, not real recordings, so pressing play on them shows the provider's error.
-- **Photos** are stored base64 in D1 (`images.data`), as the SPEC says. **Move images to R2 before launch.** The browser shrinks photos to WebP when JS
+- **Photos** go to R2 when the `PHOTOS` binding exists, else to D1 (`images.data`, base64). `images.storage` says which; R2 rows keep an empty `data`
+  because that column is NOT NULL and SQLite cannot relax it without rebuilding the table. The browser shrinks photos to WebP when JS
   is on; the server then strips metadata and re-parses whatever arrives, so a no-JS upload with EXIF GPS is cleaned too.
+- **Invites.** "Suspended" means `can_invite = 0`, since there is no account suspension. A bad code on `POST /signin` is treated as no code. The invite
+  link is shown once and only its hash is stored, so a lost link means making a new invite. Invite creation by admins skips the daily limit as well as the allowance.
 - **Tour dates** use US Eastern "today", so a stop ending today stays visible all day. Tours need 2 to 30 stops. Each stop must be a real date from
   today to 18 months ahead, end on or after start, and last at most 14 days (a longer stay is two stops). A stop that has passed is read-only.
 - **Alerts** are reconciled when a tour, a venue (any saved setting, pause, visibility) or an artist's visibility changes (not on a schedule): rows are
@@ -110,7 +139,7 @@ for a visible profile or to its owner. Caps: 5 artist and 5 venue profiles per p
 - **Safety and FAQ copy** is written from `research/product-research.md` sections 3 to 5, as general information, not legal advice.
 - **Migrations.** `0001_init.sql` was edited in place to make profile, hello, tour, stop and image ids `AUTOINCREMENT` (a deleted profile's id must never be
   handed to a new one now that hellos and reports outlive profiles). Nothing is deployed, so there is no remote database to migrate; reset the local one.
-- Not built (per SPEC): maps, saved/heart, reviews, chat, phone verification, Turnstile, R2, invite-only mode.
+- Not built (per SPEC): maps, saved/heart, reviews, chat, phone verification.
 
 ## Demo data
 

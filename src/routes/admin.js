@@ -1,0 +1,104 @@
+import { html } from "../lib/html.js";
+import { redirect } from "../lib/http.js";
+import { nowIso } from "../lib/dates.js";
+import { inviteStatus, inviteOnly } from "../lib/invites.js";
+import { r2On, movePhotosToR2 } from "../lib/photos.js";
+import { page, notFound } from "../views/layout.js";
+import { csrfInput } from "../views/components.js";
+import { mutation, idParam } from "./util.js";
+
+const isAdmin = (ctx) => !!(ctx.user && ctx.user.is_admin);
+
+export function adminNav(cur) {
+  const link = (href, text) => html`<a class="btn ${cur === href ? "btn-primary" : "btn-ghost"}" href="${href}"${cur === href ? html` aria-current="page"` : ""}>${text}</a>`;
+  return html`<nav class="admin-nav" aria-label="Admin"><p>${link("/admin/reports", "Reports")} ${link("/admin/invites", "Invites")} ${link("/admin/photos", "Photos")}</p></nav>`;
+}
+
+// ---- invites: who invited whom, pause a member's inviting, withdraw any invite ----
+export async function adminInvites(ctx) {
+  if (!isAdmin(ctx)) return notFound(ctx);
+  const db = ctx.env.DB;
+  const [inv, members] = await Promise.all([
+    db.prepare(
+      `SELECT i.id, i.invitee_email, i.created_at, i.expires_at, i.used_at, i.revoked_at, a.email AS inviter_email, a.display_name AS inviter_name, j.display_name AS joined_name, j.email AS joined_email
+       FROM invites i JOIN users a ON a.id = i.inviter_user_id LEFT JOIN users j ON j.id = i.used_by_user_id ORDER BY i.id DESC LIMIT 60`
+    ).all(),
+    db.prepare(
+      `SELECT u.id, u.email, u.display_name, u.can_invite, u.is_admin, u.is_demo, b.display_name AS by_name, b.email AS by_email,
+         (SELECT COUNT(*) FROM invites WHERE inviter_user_id = u.id AND revoked_at IS NULL) AS sent
+       FROM users u LEFT JOIN users b ON b.id = u.invited_by ORDER BY u.id LIMIT 200`
+    ).all(),
+  ]);
+  const body = html`<section class="wrap section">
+    ${adminNav("/admin/invites")}
+    <h1 class="h1">Invites</h1>
+    <p class="muted">${inviteOnly(ctx.env) ? "Signup is invite-only." : "Invite-only is off, so signup is open."} Admins can make invites without a limit on the <a href="/invites">invite page</a>.</p>
+    <h2 class="h3">Recent invites</h2>
+    ${inv.results.length
+      ? html`<div class="hello-list">${inv.results.map((x) => {
+          const st = inviteStatus(x);
+          return html`<article class="hello-row">
+            <div class="hello-head"><h3 class="hello-name">${x.inviter_name || x.inviter_email} invited ${x.invitee_email || "no email"}</h3>
+              <p class="muted small">${st}${st === "joined" ? html` as ${x.joined_name || x.joined_email || "a new member"}` : ""} · ${x.created_at.slice(0, 10)}</p></div>
+            ${st === "waiting" ? html`<div class="hello-actions"><form class="inline" method="post" action="/admin/invites/${x.id}/revoke">${csrfInput(ctx)}<button class="btn btn-ghost" type="submit">Withdraw</button></form></div>` : ""}
+          </article>`;
+        })}</div>`
+      : html`<p class="muted">No invites yet.</p>`}
+    <h2 class="h3">Members and who invited them</h2>
+    <div class="table-wrap"><table class="table">
+      <caption class="sr">Members, who invited each, and whether they can invite</caption>
+      <thead><tr><th scope="col">Member</th><th scope="col">Invited by</th><th scope="col">Invites made</th><th scope="col">Inviting</th></tr></thead>
+      <tbody>${members.results.map((u) => html`<tr>
+        <th scope="row">${u.display_name || u.email}${u.is_admin ? " (admin)" : ""}</th>
+        <td>${u.by_name || u.by_email || "Founder"}</td>
+        <td>${u.sent}</td>
+        <td><form class="inline" method="post" action="/admin/users/${u.id}/can-invite">${csrfInput(ctx)}<input type="hidden" name="value" value="${u.can_invite ? "0" : "1"}"><button class="btn btn-ghost" type="submit">${u.can_invite ? "Pause inviting" : "Allow inviting"}</button></form></td>
+      </tr>`)}</tbody>
+    </table></div>
+  </section>`;
+  return page(ctx, { title: "Invites", body, noindex: true });
+}
+
+export async function adminInviteRevoke(ctx) {
+  await mutation(ctx);
+  if (!isAdmin(ctx)) return notFound(ctx);
+  const id = idParam(ctx.params.id);
+  if (!id) return notFound(ctx);
+  await ctx.env.DB.prepare(`UPDATE invites SET revoked_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL`).bind(nowIso(), id).run();
+  return redirect("/admin/invites?notice=invite_revoked");
+}
+
+export async function adminCanInvite(ctx) {
+  const form = await mutation(ctx);
+  if (!isAdmin(ctx)) return notFound(ctx);
+  const id = idParam(ctx.params.id);
+  if (!id) return notFound(ctx);
+  const on = form.get("value") === "1" ? 1 : 0;
+  const res = await ctx.env.DB.prepare(`UPDATE users SET can_invite = ? WHERE id = ?`).bind(on, id).run();
+  if (!res.meta.changes) return notFound(ctx);
+  return redirect(`/admin/invites?notice=${on ? "can_invite_on" : "can_invite_off"}`);
+}
+
+// ---- photos: move D1-stored photos to R2, a batch at a time ----
+export async function adminPhotos(ctx) {
+  if (!isAdmin(ctx)) return notFound(ctx);
+  const c = await ctx.env.DB.prepare(`SELECT SUM(storage = 'd1') AS d1, SUM(storage = 'r2') AS r2 FROM images`).first();
+  const on = r2On(ctx.env);
+  const body = html`<section class="wrap narrow section">
+    ${adminNav("/admin/photos")}
+    <h1 class="h1">Photo storage</h1>
+    <p class="muted">${c?.r2 || 0} in R2, ${c?.d1 || 0} still in the database. ${on ? "R2 is connected." : "R2 is not connected here, so new photos go to the database."}</p>
+    ${on && c?.d1
+      ? html`<form method="post" action="/admin/images/move-to-r2">${csrfInput(ctx)}<button class="btn btn-primary" type="submit">Move the next 20 to R2</button></form>`
+      : html`<p>${on ? "Nothing left to move." : "Connect the PHOTOS bucket first."}</p>`}
+  </section>`;
+  return page(ctx, { title: "Photo storage", body, noindex: true });
+}
+
+export async function adminMoveToR2(ctx) {
+  await mutation(ctx);
+  if (!isAdmin(ctx)) return notFound(ctx);
+  const res = await movePhotosToR2(ctx.env, 20);
+  if (res.remaining === null) return redirect("/admin/photos");
+  return redirect("/admin/photos?notice=moved");
+}

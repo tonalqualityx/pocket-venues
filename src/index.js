@@ -16,6 +16,8 @@ import * as tours from "./routes/tours.js";
 import * as dash from "./routes/dashboard.js";
 import * as hellos from "./routes/hellos.js";
 import * as pages from "./routes/pages.js";
+import * as invites from "./routes/invites.js";
+import * as admin from "./routes/admin.js";
 
 const routes = [];
 function add(method, pattern, handler) {
@@ -42,6 +44,11 @@ add("POST", "/auth/verify", auth.verifyPost);
 add("POST", "/signout", auth.signoutPost);
 add("GET", "/welcome", auth.welcomePage);
 add("POST", "/welcome", auth.welcomePost);
+add("GET", "/join", auth.joinPage);
+
+add("GET", "/invites", invites.invitesPage);
+add("POST", "/invites", invites.inviteCreate);
+add("POST", "/invites/:id/withdraw", invites.inviteWithdraw);
 
 add("GET", "/dashboard", dash.dashboardPage);
 add("GET", "/dashboard/artists/new", prof.artistNewPage);
@@ -84,6 +91,11 @@ add("GET", "/admin/reports", pages.adminReports);
 add("POST", "/admin/reports/:id/hide", pages.adminHide);
 add("POST", "/admin/reports/:id/hide-sender", pages.adminHideSender);
 add("POST", "/admin/reports/:id/dismiss", pages.adminDismiss);
+add("GET", "/admin/invites", admin.adminInvites);
+add("POST", "/admin/invites/:id/revoke", admin.adminInviteRevoke);
+add("POST", "/admin/users/:id/can-invite", admin.adminCanInvite);
+add("GET", "/admin/photos", admin.adminPhotos);
+add("POST", "/admin/images/move-to-r2", admin.adminMoveToR2);
 
 const STATIC = /^\/(css|js|fonts|img)\//;
 

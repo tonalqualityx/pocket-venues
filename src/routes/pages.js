@@ -8,6 +8,8 @@ import { mutation, requireUser, idParam } from "./util.js";
 import { gateOn } from "../lib/gate.js";
 import { pagination } from "../views/components.js";
 import { fmtRange } from "../lib/dates.js";
+import { adminNav } from "./admin.js";
+import { inviteOnly } from "../lib/invites.js";
 
 const ext = (href, text) => html`<a href="${href}" rel="nofollow noopener" target="_blank">${text}${icon("external", "icon-inline")}</a>`;
 
@@ -97,6 +99,7 @@ export async function faqPage(ctx) {
     ["What does Passing through do?", html`<p>An artist on the road posts the towns and dates. Hosts who turned on touring alerts and live near the route get a short heads up and can say hello. Hosts' names and addresses are never shown to artists in this step.</p>`],
     ["How do I report a problem?", html`<p>Use the Report link on any profile, tour or hello. A person reads it. In an emergency, call 911.</p>`],
   ];
+  if (inviteOnly(ctx.env)) qa.splice(-1, 0, ["How do I join?", html`<p>Pocket Venues is invite-only for now. A member sends you a link by email or text, and the link lets you make your account. Once you are in, you can invite people you would vouch for, from the Invite someone card on your dashboard. No invite yet? Ask a member, or join the waitlist at ${ext("https://pocketvenues.com", "pocketvenues.com")}.</p>`]);
   return page(ctx, {
     title: "Questions and answers",
     body: html`<section class="wrap prose-page section">
@@ -162,6 +165,7 @@ export async function adminReports(ctx) {
      FROM reports r JOIN users u ON u.id = r.reporter_user_id ORDER BY (r.resolved_at IS NULL) DESC, r.created_at DESC, r.id DESC LIMIT ? OFFSET ?`
   ).bind(REPORTS_PER_PAGE, (cur - 1) * REPORTS_PER_PAGE).all();
   const body = html`<section class="wrap section">
+    ${adminNav("/admin/reports")}
     <h1 class="h1">Reports</h1>
     <p class="muted">${counts?.open || 0} open of ${total}. Hiding a profile removes it from search and public pages. The owner can still see it.</p>
     ${r.results.length

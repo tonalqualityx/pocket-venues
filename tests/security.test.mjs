@@ -336,7 +336,8 @@ test("no page uses inline script, inline style, inline handlers or third party c
     assert.equal(/<script(?![^>]*\bsrc=)/i.test(r.text), false, `inline script on ${p}`);
     assert.equal(/<[^>]*\son[a-z]+\s*=/i.test(r.text), false, `inline handler on ${p}`);
     assert.equal(/javascript:/i.test(r.text), false, `javascript: url on ${p}`);
-    for (const m of r.text.matchAll(/<script[^>]+src="([^"]+)"/g)) assert.ok(m[1].startsWith("/"), `script ${m[1]} is first party`);
+    // The one allowed third party script is Cloudflare's Turnstile loader, and only on the pages that have the sign-in form.
+    for (const m of r.text.matchAll(/<script[^>]+src="([^"]+)"/g)) assert.ok(m[1].startsWith("/") || (p === "/signin" && m[1] === "https://challenges.cloudflare.com/turnstile/v0/api.js"), `script ${m[1]} is first party`);
     for (const m of r.text.matchAll(/<link[^>]+href="([^"]+)"/g)) assert.ok(m[1].startsWith("/"), `link ${m[1]} is first party`);
   }
 });

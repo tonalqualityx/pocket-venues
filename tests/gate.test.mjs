@@ -63,6 +63,13 @@ describe("origin check (finding 17)", () => {
     const site = lines.find((l) => /"SITE_URL"/.test(l));
     assert.match(site, /"SITE_URL":\s*"https:\/\/pocket-venues\.mike-837\.workers\.dev"/);
     assert.equal(/127\.0\.0\.1|localhost/.test(site), false);
+    // round 2 config: invite-only, mail from the product's own domain, Turnstile off until a widget exists, photos bucket bound
+    const cfg = lines.join("\n");
+    assert.match(cfg, /"INVITE_ONLY":\s*"true"/);
+    assert.match(cfg, /"FROM_EMAIL":\s*"hello@pocketvenues\.com"/);
+    assert.match(cfg, /"TURNSTILE_SITE_KEY":\s*""/);
+    assert.match(cfg, /"binding":\s*"PHOTOS"[^}]*"bucket_name":\s*"pocket-venues-photos"/);
+    assert.match(cfg, /"DEMO_MODE":\s*"true"/);
   });
 });
 
@@ -83,7 +90,10 @@ describe("preview server (gate on)", () => {
     const out = openSync(logPath, "w");
     // detached: the child leads its own process group, so stopping it never touches anything else
     child = spawn("wrangler", [...WR, "dev", "--compatibility-date", "2026-07-08", "--port", String(PORT), "--ip", "127.0.0.1", "--persist-to", STATE,
-      "--var", `SITE_URL:${URL_}`, "--var", `PREVIEW_KEY:${KEY}`, "--var", "DEMO_SHOW_ADMIN_LINK:false"], { detached: true, stdio: ["ignore", out, out] });
+      "--var", `SITE_URL:${URL_}`, "--var", `PREVIEW_KEY:${KEY}`, "--var", "DEMO_SHOW_ADMIN_LINK:false",
+      // This suite is about the gate and the demo links, so open signup and no Turnstile keep its sign-in posts simple.
+      // Invites and Turnstile have their own suites.
+      "--var", "INVITE_ONLY:false", "--var", "TURNSTILE_SITE_KEY:"], { detached: true, stdio: ["ignore", out, out] });
     let up = false;
     for (let i = 0; i < 90 && !up; i++) {
       try {

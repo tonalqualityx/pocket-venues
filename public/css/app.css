@@ -582,3 +582,15 @@ select.sp-input { cursor: pointer; }
 .signing-as { font-size: 18px; overflow-wrap: anywhere; }
 .stop-past { background: var(--sand); }
 .reveal .btn-link { color: var(--clay-dark); }
+
+/* ---------- round 3: invites, admin tables ---------- */
+[hidden] { display: none !important; }
+.invite-note { margin: 16px 0; padding: 12px 16px; border-left: 4px solid var(--marigold); background: var(--sand); border-radius: 0 12px 12px 0; font-size: 18px; overflow-wrap: anywhere; }
+.invite-fresh { border-color: var(--pine); }
+.invite-link .input { font-size: 16px; }
+.admin-nav p { margin: 0 0 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+.table-wrap { overflow-x: auto; margin: 12px 0 24px; }
+.table { width: 100%; border-collapse: collapse; font-size: 16px; }
+.table th, .table td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.table thead th { font-size: 14px; color: var(--ink-2); font-weight: 600; }
+.table tbody th { font-weight: 600; overflow-wrap: anywhere; }

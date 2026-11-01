@@ -3,6 +3,7 @@
 // Every name, bio and address here is made up. Place ids resolve by name + state.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -126,6 +127,24 @@ const today = new Date().toISOString().slice(0, 10);
 
 owners.forEach((o, i) => {
   out.push(`INSERT INTO users (id, email, display_name, role_pref, is_admin, is_demo, adult_confirmed_at, verified_at, created_at) VALUES (${i + 1}, ${q(o[0])}, ${q(o[1])}, 'both', ${o[0].startsWith("admin@") ? 1 : 0}, ${o[0].startsWith("admin@") ? 0 : 1}, ${q(o[3] + "T15:00:00.000Z")}, ${q(o[3] + "T15:00:00.000Z")}, ${q(o[3] + "T15:00:00.000Z")});`);
+});
+
+// ---- invites: the demo account has invited a few people, and some of them invited others ----
+// User ids are the owners order: 1 demo, 2 admin, 3.. artists, 31.. hosts. Seed accounts are founders (invited_by NULL) except these.
+const sha = (c) => createHash("sha256").update(c).digest("hex");
+const when = (days) => `strftime('%Y-%m-%dT%H:%M:%fZ','now','${days} days')`;
+// A public DEMO code, safe to print: it only works against a database loaded with this seed.
+export const DEMO_INVITE_CODE = "demo-invite-open-door-0001";
+[[3, 1], [4, 1], [5, 3], [6, 3], [7, 4], [31, 1], [32, 31], [33, 31]].forEach(([u, by]) => out.push(`UPDATE users SET invited_by = ${by} WHERE id = ${u};`));
+const inviteRows = [
+  // [inviter, email, used_by, note, created days ago]
+  [1, "tessa@example.com", 3, "Tessa plays the best porch shows in the Finger Lakes.", -40],
+  [1, "dale@example.com", 4, null, -38],
+  [1, "wren@example.com", null, "Come see how the rooms work. No pressure.", -2],
+];
+inviteRows.forEach(([by, email, used, note, ago], i) => {
+  const code = i === 2 ? DEMO_INVITE_CODE : `demo-used-invite-${i}-not-a-live-code`;
+  out.push(`INSERT INTO invites (code_hash, inviter_user_id, invitee_email, note, created_at, expires_at, used_by_user_id, used_at) VALUES (${q(sha(code))}, ${by}, ${q(email)}, ${q(note)}, ${when(ago)}, ${when(ago + 30)}, ${used === null ? "NULL" : used}, ${used === null ? "NULL" : when(ago + 1)});`);
 });
 
 const slugs = new Set();

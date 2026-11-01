@@ -159,7 +159,9 @@ test("photos: an upload with an EXIF GPS block is stored without it (DB bytes an
   const c = await newUser("exif");
   const { key } = await uploadArtist(c, withExifJpeg(fixture("real-photo.jpg")), "image/jpeg");
   assert.match(key, /^[0-9a-f]{32}$/, "a 128-bit hex key, not a counter");
-  const stored = Buffer.from(sql(`SELECT data FROM images WHERE key = '${key}'`)[0].data, "base64");
+  // Photos live in R2 now, so the stored bytes are what the photo route serves; a D1 row (no R2 binding) still holds them in data.
+  const row = sql(`SELECT data, storage FROM images WHERE key = '${key}'`)[0];
+  const stored = row.storage === "r2" ? Buffer.from(await (await fetch(`${BASE}/photo/${key}`)).arrayBuffer()) : Buffer.from(row.data, "base64");
   assert.equal(hasMarker(stored), undefined, "stored bytes carry no Exif, GPS or comment text");
   assert.equal(stored.includes(Buffer.from("Exif")), false);
   assert.ok(cleanJpeg(stored), "stored bytes are a valid JPEG");
@@ -168,7 +170,7 @@ test("photos: an upload with an EXIF GPS block is stored without it (DB bytes an
   // PNG and WebP uploads go through the same filter
   const png = Buffer.concat([fixture("real-photo.png").subarray(0, 33), pngChunk("tEXt", Buffer.from("Comment\0SECRETTEXT")), fixture("real-photo.png").subarray(33)]);
   const p = await uploadArtist(c, png, "image/png");
-  assert.equal(hasMarker(Buffer.from(sql(`SELECT data FROM images WHERE key = '${p.key}'`)[0].data, "base64")), undefined);
+  assert.equal(hasMarker(Buffer.from(await (await fetch(`${BASE}/photo/${p.key}`)).arrayBuffer())), undefined);
 });
 
 test("photos: keys are random, sequential ids do not work, and a photo is served only for a visible profile or to its owner", async () => {

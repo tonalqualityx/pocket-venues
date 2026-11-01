@@ -16,10 +16,10 @@ can't run Cron Triggers, which touring-alert digests need, and lack Workers Logs
 |---|---|
 | Pages + API | Worker `pocket-venues`, server-rendered HTML + small vanilla JS; `public/` as static assets |
 | Data | D1 database `pocket-venues` (SQLite) |
-| Photos | Stored in D1 `images` table (base64) for the prototype, client-resized WebP (<= 1200px, <= 400 KB). The server rewrites every upload without metadata (EXIF/GPS/XMP/comments) and refuses anything that does not parse. Addressed by a random 128-bit key. **Move images to R2 before launch.** |
-| Login email + touring alert email | `send_email` binding (Email Sending, keyless). Prototype sender `forms@becomeindelible.com` (already onboarded). Onboard pocketvenues.com before launch. |
+| Photos | **R2** bucket `pocket-venues-photos` (binding `PHOTOS`), client-resized WebP (<= 1200px, <= 400 KB). The server rewrites every upload without metadata (EXIF/GPS/XMP/comments) and refuses anything that does not parse. Addressed by a random 128-bit key (also the R2 object key). `images.storage` is `'r2'` or `'d1'`; without the binding new photos fall back to D1 (base64 in `images.data`). See "Photos in R2" below. |
+| Login email + touring alert email | `send_email` binding (Email Sending, keyless). Sender `hello@pocketvenues.com` (Email Sending is enabled on the pocketvenues.com zone). `DEMO_MODE=true` on the preview, so nothing is sent there. |
 | Digests | Cron Trigger, daily 13:00 UTC: touring alerts digest |
-| Bot defence | Honeypot + min-fill-time on public forms (Turnstile before launch) |
+| Bot defence | Honeypot + min-fill-time on public forms, plus **Turnstile** on sign-in and invite creation (see below) |
 | Geo | Census 2024 Gazetteer places + active county subdivisions -> `places` table (~40.8k US places, lat/lng). Default "near" = nearest place to `request.cf` lat/lng. |
 
 **Zero npm dependencies.** Only wrangler (already installed globally) for dev/deploy. Tests use Node's
@@ -59,6 +59,53 @@ messaging, reviews, ticketing (per discovery doc). Contact happens off-platform.
 - Email verified = signed in at least once via the link (badge "Email verified" on profiles, plus
   "Member since <month year>").
 - Phone verification: NOT in the prototype (SMS cost + vendor). Flagged for launch.
+- **Invite-only signup (ruling 2026-11-01).** With `INVITE_ONLY=true` an account can only be created with an invite; existing accounts
+  sign in as always. Invited members can invite others. Contact stays by accepted hello (unchanged).
+- A **Turnstile** check and **R2** photos are described in their own sections below.
+
+### Invites
+- Config: `INVITE_ONLY` ("true" in `wrangler.jsonc` and in local dev; anything else = the old open signup) and `INVITES_PER_MEMBER` ("5").
+- Table `invites`: `code_hash` (sha256 hex of a 128-bit random code, unique; the code itself is never stored), `inviter_user_id`, `invitee_email`
+  (informational, lowercased), `note` (<= 280, shown to the invitee), `created_at`, `expires_at` (30 days), `used_by_user_id`, `used_at`, `revoked_at`.
+  `users.invited_by` (NULL for founders and seed accounts), `users.can_invite` (default 1), `login_tokens.invite_id`.
+- `/join?code=` validates the code (unused, not withdrawn, not expired, inviter still `can_invite`). Valid: a welcome page naming the inviter
+  ("A Pocket Venues member" if they have no name) and the note, with the sign-in form carrying the code. Anything else: one generic
+  "This invite link does not work" page (410) that says only "used, expired or withdrawn".
+- `POST /signin` with an address that has no account and no valid code creates no token and sends nothing, but answers like a real
+  sign-in ("check your email"), so the form does not reveal who is a member. A line under it always says Pocket Venues is invite-only and
+  points to the waitlist at pocketvenues.com. In DEMO_MODE, where the on-screen link already shows whether an account exists, an unknown
+  address instead sees "That address does not have an account. Pocket Venues is invite-only for now."
+- With a valid code the login token stores `invite_id`. At `POST /auth/verify`, if the email has no account, the invite is claimed atomically
+  (`UPDATE ... WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > now`, one winner) and the user is created with `invited_by`. If the claim
+  fails nothing is created and the generic page shows. An existing account ignores the invite (it is not spent). Invites are single use and not
+  bound to the email.
+- Allowance: at most `INVITES_PER_MEMBER` invites that are waiting or used (withdrawn and expired-unused ones do not count), checked inside the
+  INSERT. Admins have no allowance and no daily limit. A member with `can_invite = 0` sees "Inviting is paused on your account", cannot create
+  invites, and their waiting invites stop working. Creation is limited to 10 per member per 24 hours on top of the allowance.
+- `/invites` (members): "Invite someone" form (their email, optional note, Turnstile), the list (waiting / joined as <name> / expired / withdrawn),
+  "N of 5 invites left", and Withdraw for waiting ones (POST, CSRF, owner only; another member's id is a 404). A new invite's link is shown once on
+  screen with a copy button (script-enhanced); outside DEMO_MODE it is also emailed from `FROM_EMAIL`. The dashboard has an "Invite someone" card.
+- Admin: `/admin/invites` lists recent invites, who invited whom, a Pause/Allow inviting toggle per member (`POST /admin/users/:id/can-invite`) and
+  Withdraw on any waiting invite (`POST /admin/invites/:id/revoke`).
+- Seed: the demo account has two used invites (to seed users, whose own invitees make a small tree via `invited_by`) and one waiting invite.
+  The waiting invite uses the public demo code `demo-invite-open-door-0001`, which only exists in a database loaded with `seed/demo.sql`.
+
+### Turnstile
+- `TURNSTILE_SITE_KEY` (var; empty = Turnstile off) and `TURNSTILE_SECRET` (secret). Local dev uses Cloudflare's documented always-pass test keys.
+- Protected: `POST /signin` (including the invite variant) and `POST /invites`. The honeypot and minimum fill time stay, and run first.
+- The page renders `<div class="cf-turnstile" data-sitekey data-action="signin|invite" ...>` and loads `api.js` from challenges.cloudflare.com on
+  those pages only. No inline script. The CSP allows https://challenges.cloudflare.com in `script-src`, `frame-src` and `connect-src` and nothing else new.
+- Server check (`src/lib/turnstile.js`): POST to siteverify with secret, response, `remoteip` and an idempotency key, 5 second timeout. Accepts only
+  `success === true`, matching `action`, and (unless the site key is the test key) a `hostname` equal to SITE_URL's host. It fails closed: a missing token,
+  a network error or a bad answer gives 422 and "We could not check that you are a person. Please try again."
+- Turnstile needs JavaScript, so the protected forms carry a `<noscript>` note, and signing in without JavaScript fails politely when it is on.
+
+### Photos in R2
+- New uploads: after metadata stripping and validation, `PHOTOS.put(key, bytes, { httpMetadata: { contentType, cacheControl: "public, max-age=31536000, immutable" } })`;
+  the `images` row keeps key, type and owner, `storage = 'r2'`, and an empty `data` (the column predates R2 and is NOT NULL). No binding (or an R2 error) = the old D1 path.
+- `/photo/<key>` keeps the visibility rule and the same response headers, and streams from R2 when `storage = 'r2'`; a missing object is a 404.
+- Removing or replacing a photo, or deleting a profile, deletes the R2 object too (awaited; failures are logged, never shown to the user).
+- `/admin/photos` shows counts and `POST /admin/images/move-to-r2` moves the next 20 D1 photos to R2 and flips `storage`. Safe to repeat.
 
 ### Artist profile
 name, slug, one photo (optional; generated placeholder art otherwise), genres (1-5 from preset
@@ -154,7 +201,7 @@ form (works without JS; JS enhances with autosubmit and an off-canvas filter she
 `/dashboard` · `/dashboard/artists/new|:id/edit` · `/dashboard/venues/new|:id/edit` ·
 `/dashboard/tours/new?artist=|:id/edit` · `/dashboard/alerts` · `/dashboard/hellos` ·
 `/hello/new?to=<a|v>:<slug>&from=` · `/safety` · `/faq` · `/about` ·
-`/admin/reports` · 404. Sign out = POST `/signout`.
+`/join?code=` · `/invites` · `/admin/reports` · `/admin/invites` · `/admin/photos` · 404. Sign out = POST `/signout`.
 
 ### Security requirements (gated by tests)
 - Every mutating route is POST, requires session, checks ownership server-side, and checks `Origin`
@@ -166,9 +213,9 @@ form (works without JS; JS enhances with autosubmit and an off-canvas filter she
 - Embed URLs: allowlist hosts, rebuilt into canonical embed URLs server-side; never echo arbitrary URL
   into an iframe src. Links get `rel="nofollow ugc noopener"`.
 - Private address and owner email never leave the server except to the owner.
-- CSP header: default-src 'self'; frame-src for the four embed hosts; img-src 'self' data:; no inline
+- CSP header: default-src 'self'; frame-src for the four embed hosts and challenges.cloudflare.com (Turnstile, also in script-src and connect-src); img-src 'self' data:; no inline
   script (use files in /js); style-src 'self' (+ fonts self-hosted).
-- Rate limit sign-in requests per email and per IP (D1 counter, 5/15 min).
+- Rate limit sign-in requests per email and per IP (D1 counter, 5/15 min). Invite creation 10 per member per day.
 - Image upload: accept only image/webp|jpeg|png <= 400 KB after client resize. The server strips metadata (JPEG: APP1-APP15 and COM
   dropped, JFIF kept; PNG: tEXt/zTXt/iTXt/eXIf/tIME dropped; WebP: EXIF and XMP chunks dropped, VP8X flags and RIFF size fixed),
   re-parses the result (CRCs, markers, chunk sizes) and refuses anything that fails. Photos are served at `/photo/<random 128-bit hex key>`

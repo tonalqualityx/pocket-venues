@@ -1,0 +1,40 @@
+/**
+ * Cloudflare Turnstile, server side. Off when TURNSTILE_SITE_KEY is empty.
+ * Fails closed: a missing token, a network error or a bad answer all mean "not verified".
+ * fetch is injectable so tests can stub siteverify.
+ */
+const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const TIMEOUT_MS = 5000;
+// Cloudflare's documented always-pass site key. Its answers carry no real action or hostname.
+export const TEST_SITE_KEY = "1x00000000000000000000AA";
+export const TURNSTILE_FAIL_MESSAGE = "We could not check that you are a person. Please try again.";
+
+export const turnstileOn = (env) => !!String(env.TURNSTILE_SITE_KEY || "").trim();
+
+/** Returns {ok:true} or {ok:false, reason}. Never throws. */
+export async function verifyTurnstile(env, request, form, action, { fetchImpl = fetch } = {}) {
+  if (!turnstileOn(env)) return { ok: true, skipped: true };
+  const token = String(form.get("cf-turnstile-response") || "");
+  if (!token || token.length > 2048) return { ok: false, reason: "missing" };
+  const body = new URLSearchParams({ secret: String(env.TURNSTILE_SECRET || ""), response: token, idempotency_key: crypto.randomUUID() });
+  const ip = request.headers.get("CF-Connecting-IP");
+  if (ip) body.set("remoteip", ip);
+  let data;
+  try {
+    const res = await fetchImpl(VERIFY_URL, { method: "POST", body, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    data = await res.json();
+  } catch (e) {
+    console.error("turnstile siteverify failed:", e?.message || e);
+    return { ok: false, reason: "network" };
+  }
+  if (data?.success !== true) return { ok: false, reason: "rejected" };
+  if (String(env.TURNSTILE_SITE_KEY).trim() !== TEST_SITE_KEY) {
+    if (data.action !== action) return { ok: false, reason: "action" };
+    let host = "";
+    try {
+      host = new URL(env.SITE_URL).hostname;
+    } catch {}
+    if (!host || data.hostname !== host) return { ok: false, reason: "hostname" };
+  }
+  return { ok: true };
+}

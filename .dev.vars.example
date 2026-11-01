@@ -3,3 +3,7 @@ SITE_URL=http://127.0.0.1:8787
 DEMO_SHOW_ADMIN_LINK=true
 # Leave PREVIEW_KEY unset locally. The preview gate is off without it.
 # PREVIEW_KEY=pick-a-long-random-string
+# Turnstile: Cloudflare's documented always-pass TEST keys. Public values, not credentials.
+# Remove both lines to turn Turnstile off locally.
+TURNSTILE_SITE_KEY=1x00000000000000000000AA
+TURNSTILE_SECRET=1x0000000000000000000000000000000AA

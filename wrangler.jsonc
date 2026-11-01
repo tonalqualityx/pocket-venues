@@ -24,13 +24,17 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Photos. Local dev simulates this bucket; on the account create it first: `wrangler r2 bucket create pocket-venues-photos`.
+  // Without the binding the app stores new photos in D1 as before.
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "pocket-venues-photos" }],
   "triggers": { "crons": ["0 13 * * *"] },
   "vars": {
     // true = sign-in link shown on screen, no email is sent, cron only logs.
     "DEMO_MODE": "true",
     // The preview URL. Local dev overrides it through .dev.vars (see .dev.vars.example); origin checks accept exactly this origin.
     "SITE_URL": "https://pocket-venues.mike-837.workers.dev",
-    "FROM_EMAIL": "forms@becomeindelible.com",
+    // Sending is enabled on the pocketvenues.com zone. DEMO_MODE stays "true" on the preview, so nothing is sent there.
+    "FROM_EMAIL": "hello@pocketvenues.com",
     "FROM_NAME": "Pocket Venues",
     // Where "near me" starts when we do not know better (see README Assumptions).
     "DEFAULT_PLACE": "Burlington, VT",
@@ -38,7 +42,12 @@
     "USE_CF_GEO": "false",
     // Admin accounts get their sign-in link on screen in demo mode only when this is "true".
     // Keep it "false" on any shared preview. Local dev turns it on through .dev.vars.
-    "DEMO_SHOW_ADMIN_LINK": "false"
+    "DEMO_SHOW_ADMIN_LINK": "false",
+    // "true" = new accounts need an invite. Existing accounts always sign in as before.
+    "INVITE_ONLY": "true",
+    "INVITES_PER_MEMBER": "5",
+    // Turnstile site key (public). Empty = Turnstile off. The secret is TURNSTILE_SECRET (wrangler secret, never in this file).
+    "TURNSTILE_SITE_KEY": ""
   },
   "observability": { "enabled": true }
 }

@@ -7,6 +7,7 @@ import { fmtRange, fmtDay, today, isDate } from "../lib/dates.js";
 import { page } from "../views/layout.js";
 import { artistCard, venueCard, pagination, emptyState, placeDatalist, icon, genreChips, artistMedia } from "../views/components.js";
 import { artistArt } from "../lib/art.js";
+import { inviteOnly } from "../lib/invites.js";
 
 async function center(ctx) {
   const q = ctx.url.searchParams;
@@ -224,6 +225,12 @@ export async function passingPage(ctx) {
 }
 
 // ---- home ----
+/** Under invite-only, a visitor who is not signed in gets a way in for members and a pointer for everyone else. */
+function joinCta(ctx, href, text, cls) {
+  if (inviteOnly(ctx.env) && !ctx.user) return html`<p><a class="${cls}" href="/signin">Sign in</a></p><p class="small muted">Have an invite? Use the link in it.</p>`;
+  return html`<p><a class="${cls}" href="${href}">${text}</a></p>`;
+}
+
 export async function homePage(ctx) {
   const c = await defaultPlace(ctx.env, ctx.request);
   const [venues, artists, stops] = await Promise.all([
@@ -279,8 +286,8 @@ export async function homePage(ctx) {
   <section class="wrap section" aria-labelledby="how-h">
     <h2 class="h2" id="how-h">How it works</h2>
     <div class="how-grid">
-      <div class="how-card how-artist"><h3 class="h3">${icon("music")}If you play</h3><ol class="steps"><li><strong>Make a profile.</strong> A few words, a photo or two, a song to listen to.</li><li><strong>Find rooms near you.</strong> Browse by town and how far you will drive.</li><li><strong>Say hello.</strong> If they say yes, you swap contact details and take it from there.</li></ol><p><a class="btn btn-primary" href="/dashboard/artists/new">Make an artist profile</a></p></div>
-      <div class="how-card how-venue"><h3 class="h3">${icon("home")}If you have a room</h3><ol class="steps"><li><strong>Tell us about your space.</strong> Your address stays private until you choose.</li><li><strong>Turn on touring alerts.</strong> We tell you when an artist is passing near you.</li><li><strong>Say yes or not this time.</strong> No reasons needed. You are always in charge.</li></ol><p><a class="btn btn-primary" href="/dashboard/venues/new">List your space</a></p></div>
+      <div class="how-card how-artist"><h3 class="h3">${icon("music")}If you play</h3><ol class="steps"><li><strong>Make a profile.</strong> A few words, a photo or two, a song to listen to.</li><li><strong>Find rooms near you.</strong> Browse by town and how far you will drive.</li><li><strong>Say hello.</strong> If they say yes, you swap contact details and take it from there.</li></ol>${joinCta(ctx, "/dashboard/artists/new", "Make an artist profile", "btn btn-primary")}</div>
+      <div class="how-card how-venue"><h3 class="h3">${icon("home")}If you have a room</h3><ol class="steps"><li><strong>Tell us about your space.</strong> Your address stays private until you choose.</li><li><strong>Turn on touring alerts.</strong> We tell you when an artist is passing near you.</li><li><strong>Say yes or not this time.</strong> No reasons needed. You are always in charge.</li></ol>${joinCta(ctx, "/dashboard/venues/new", "List your space", "btn btn-primary")}</div>
     </div>
   </section>
 

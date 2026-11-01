@@ -4,6 +4,7 @@ import { readBodyLimited, formFromBytes, BodyError } from "../lib/body.js";
 import { cleanImage } from "../lib/images.js";
 import { nowIso } from "../lib/dates.js";
 import { errorPage } from "../views/layout.js";
+import { r2On, putPhoto, deletePhotoObject, b64ToBytes, bytesToB64 } from "../lib/photos.js";
 
 export const MAX_IMAGE = 400 * 1024;
 
@@ -96,11 +97,25 @@ export async function saveImage(env, userId, file) {
   const cleaned = cleanImage(raw);
   if (!cleaned || cleaned.type !== String(file.type).toLowerCase()) return { error: "That file does not look like a real photo of the type it says." };
   if (!(await rateLimit(env, `photo:${userId}`, PHOTO_DAILY_CAP, 86400))) return { error: `That is ${PHOTO_DAILY_CAP} photos in a day, which is our limit. Try again tomorrow.`, limited: true };
-  let bin = "";
-  for (let i = 0; i < cleaned.bytes.length; i += 8192) bin += String.fromCharCode(...cleaned.bytes.subarray(i, i + 8192));
   const key = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  const res = await env.DB.prepare(`INSERT INTO images (owner_user_id, content_type, data, created_at, key) VALUES (?,?,?,?,?)`).bind(userId, cleaned.type, btoa(bin), nowIso(), key).run();
-  return { imageId: res.meta.last_row_id };
+  // R2 when the binding is there; otherwise (or if R2 refuses) the bytes go into D1 as before.
+  let stored = false;
+  if (r2On(env)) {
+    try {
+      await putPhoto(env, key, cleaned.bytes, cleaned.type);
+      stored = true;
+    } catch (e) {
+      console.error("r2 put failed, falling back to D1:", e?.message || e);
+    }
+  }
+  try {
+    const res = await env.DB.prepare(`INSERT INTO images (owner_user_id, content_type, data, created_at, key, storage) VALUES (?,?,?,?,?,?)`)
+      .bind(userId, cleaned.type, stored ? "" : bytesToB64(cleaned.bytes), nowIso(), key, stored ? "r2" : "d1").run();
+    return { imageId: res.meta.last_row_id };
+  } catch (e) {
+    if (stored) await deletePhotoObject(env, key);
+    throw e;
+  }
 }
 
 export const IMAGE_KEY = /^[0-9a-f]{32}$/;
@@ -109,16 +124,21 @@ export const IMAGE_KEY = /^[0-9a-f]{32}$/;
 export async function serveImage(env, key, userId = null) {
   if (!IMAGE_KEY.test(String(key))) return null;
   const row = await env.DB.prepare(
-    `SELECT i.content_type, i.data FROM images i
+    `SELECT i.content_type, i.data, i.storage FROM images i
      WHERE i.key = ?1 AND (
        i.owner_user_id = ?2
        OR EXISTS (SELECT 1 FROM artists a WHERE a.image_id = i.id AND a.status = 'active' AND a.admin_hidden = 0)
        OR EXISTS (SELECT 1 FROM venues v WHERE v.image_id = i.id AND v.status = 'active' AND v.admin_hidden = 0))`
   ).bind(key, userId).first();
   if (!row || !IMAGE_TYPES.has(row.content_type)) return null;
-  const bin = atob(row.data);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  let bytes;
+  if (row.storage === "r2") {
+    const obj = r2On(env) ? await env.PHOTOS.get(key) : null;
+    if (!obj) return null;
+    bytes = obj.body;
+  } else {
+    bytes = b64ToBytes(row.data);
+  }
   return new Response(bytes, {
     headers: {
       "Content-Type": row.content_type,
@@ -131,7 +151,10 @@ export async function serveImage(env, key, userId = null) {
 }
 
 export async function deleteImage(env, id) {
-  if (id) await env.DB.prepare(`DELETE FROM images WHERE id = ?`).bind(id).run();
+  if (!id) return;
+  const row = await env.DB.prepare(`SELECT key, storage FROM images WHERE id = ?`).bind(id).first();
+  await env.DB.prepare(`DELETE FROM images WHERE id = ?`).bind(id).run();
+  if (row?.storage === "r2") await deletePhotoObject(env, row.key);
 }
 
 export const idParam = (v) => {

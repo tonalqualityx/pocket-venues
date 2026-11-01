@@ -2,6 +2,7 @@ import { html, raw, esc } from "../lib/html.js";
 import { artistArt, venueArt } from "../lib/art.js";
 import { label, GENRES, VENUE_TYPES, CAPACITY, LINEUPS, SET_LENGTHS, ARTIST_PAY, VENUE_PAY } from "../lib/options.js";
 import { fmtMonthYear } from "../lib/dates.js";
+import { turnstileOn } from "../lib/turnstile.js";
 
 // ---- icons: one inline sprite, referenced with <use href="#i-name"> ----
 const ICONS = {
@@ -168,6 +169,13 @@ export function errorSummary(errors) {
   if (!items.length) return "";
   return html`<div class="error-summary" role="alert" tabindex="-1" data-focus-me><h2 class="error-title">Please fix a few things</h2><ul>${items.slice(0, 8).map((e) => html`<li>${e}</li>`)}</ul></div>`;
 }
+
+/** The Turnstile widget for a form, or nothing when Turnstile is off. The page must also pass turnstile: true to page(). */
+export const turnstileWidget = (ctx, action, needs) =>
+  turnstileOn(ctx.env)
+    ? html`<div class="cf-turnstile" data-sitekey="${ctx.env.TURNSTILE_SITE_KEY}" data-action="${action}" data-theme="light" data-size="flexible"></div>
+        <noscript><p class="small muted">${needs} needs JavaScript turned on, so we can check you are a person.</p></noscript>`
+    : "";
 
 export const csrfInput = (ctx) => html`<input type="hidden" name="_csrf" value="${ctx.session?.csrf || ""}">`;
 

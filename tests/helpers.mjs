@@ -9,6 +9,9 @@ export const BASE = (process.env.BASE_URL || "http://127.0.0.1:8787").replace(/\
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const rnd = (n = 6) => randomBytes(n).toString("hex").slice(0, n);
 
+// What the always-pass Turnstile test key accepts as a token. Local dev runs with that key (see scripts/dev-start.sh).
+export const TS_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
+
 let ipCounter = 0;
 const nextIp = () => `10.${(process.pid >> 8) & 255}.${process.pid & 255}.${(++ipCounter % 250) + 1}`;
 
@@ -81,8 +84,12 @@ export class Client {
     return this.request("POST", path, { multipart: fd, ...opts });
   }
   /** Ask for a sign-in link as `email` (demo mode shows it on screen) and return its token. */
-  async requestLink(email, { next = "", ts } = {}) {
-    const r = await this.request("POST", "/signin", { form: { email, next, _ts: ts ?? Math.floor(Date.now() / 1000) - 10, _hp: "" } });
+  async requestLink(email, { next = "", ts, invite, turnstile = TS_TOKEN } = {}) {
+    // Signup is invite-only: a brand-new @example.test address gets a fresh invite from the admin unless the test says otherwise.
+    if (invite === undefined && /@example\.test$/.test(email)) invite = await mintInvite();
+    const form = { email, next, invite: invite || "", _ts: ts ?? Math.floor(Date.now() / 1000) - 10, _hp: "" };
+    if (turnstile) form["cf-turnstile-response"] = turnstile;
+    const r = await this.request("POST", "/signin", { form });
     const m = r.text.match(/data-demo-link href="([^"]+)"/);
     return { ...r, link: m ? m[1].replace(/&amp;/g, "&") : null };
   }
@@ -97,6 +104,17 @@ export class Client {
     this._csrf = null;
     return { token, location: v.location };
   }
+}
+
+/** A fresh, single-use invite code made by the admin (admins have no allowance and no daily limit). */
+let adminForInvites;
+export async function mintInvite({ email = `invitee-${rnd(8)}@example.test`, note = "" } = {}) {
+  adminForInvites ||= adminUser();
+  const admin = await adminForInvites;
+  const r = await admin.post("/invites", { email, note, "cf-turnstile-response": TS_TOKEN });
+  const m = r.text.match(/name="invite_link" readonly value="([^"]+)"/);
+  if (!m) throw new Error("could not make an invite: " + r.status + " " + stripTags(r.text).slice(0, 200));
+  return new URL(m[1].replace(/&amp;/g, "&")).searchParams.get("code");
 }
 
 /** A brand-new, confirmed user ready to build profiles. */
