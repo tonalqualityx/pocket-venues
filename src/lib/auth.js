@@ -1,6 +1,6 @@
 import { parseCookies, randomToken, sha256Hex } from "./http.js";
 import { addMinutes, nowIso } from "./dates.js";
-import { sendEmail } from "./email.js";
+import { sendEmail, logEmail } from "./email.js";
 
 export const COOKIE = "pv_session";
 const SESSION_DAYS = 30;
@@ -103,10 +103,11 @@ export async function signinAllowed(env, request, email) {
  * Demo mode answers every address the same way. An admin address without DEMO_SHOW_ADMIN_LINK gets a decoy:
  * a link that looks live but can never sign anyone in, so the response does not reveal who is an admin.
  */
-export async function createLoginLink(env, request, email, next, { inviteId = null } = {}) {
+export async function createLoginLink(env, request, email, next, { inviteId = null, unknown = false, waitUntil = null } = {}) {
   const demo = String(env.DEMO_MODE) === "true";
-  let decoy = 0;
-  if (demo) {
+  if (demo) waitUntil = null; // demo mode sends nothing, so there is nothing to wait for: keep its log rows in step with the response
+  let decoy = unknown ? 1 : 0;
+  if (demo && !unknown) {
     const u = await env.DB.prepare(`SELECT is_admin FROM users WHERE email = ?`).bind(email).first();
     decoy = u?.is_admin && String(env.DEMO_SHOW_ADMIN_LINK) !== "true" ? 1 : 0;
   }
@@ -116,14 +117,31 @@ export async function createLoginLink(env, request, email, next, { inviteId = nu
     .bind(await sha256Hex(token), email, safeNext(next), now, addMinutes(now, TOKEN_MINUTES), decoy, inviteId)
     .run();
   const link = `${siteOrigin(env, request)}/auth/verify?token=${token}`;
+  const subject = "Your Pocket Venues sign-in link";
 
+  // An address with no account takes the same road as a member: one token row now, the rest (the mail call and the log row) after
+  // the response. Nothing here waits on the mail API, so response time says nothing about who is a member.
+  if (unknown) {
+    await defer(waitUntil, logEmail(env, { kind: "signin", to: email, subject, mode: "suppressed" }));
+    return { link: null, emailed: !demo };
+  }
   if (demo) {
-    await sendEmail(env, { kind: "signin", to: email, subject: "Your Pocket Venues sign-in link", text: "", logBody: false });
+    await sendEmail(env, { kind: "signin", to: email, subject, text: "", logBody: false });
     return { link, emailed: false };
   }
   const text = `Here is your sign-in link for Pocket Venues. It works once and expires in ${TOKEN_MINUTES} minutes.\n\n${link}\n\nIf you did not ask for this, you can ignore this email.`;
-  await sendEmail(env, { kind: "signin", to: email, subject: "Your Pocket Venues sign-in link", text, logBody: false });
+  await defer(waitUntil, sendEmail(env, { kind: "signin", to: email, subject, text, logBody: false }));
   return { link: null, emailed: true };
+}
+
+/** Run a promise after the response when the platform lets us (ctx.waitUntil); in demo mode and in tests without it, wait for it. */
+export async function defer(waitUntil, promise) {
+  const safe = Promise.resolve(promise).catch((e) => console.error("deferred work failed:", e?.message || e));
+  if (typeof waitUntil === "function") {
+    waitUntil(safe);
+    return;
+  }
+  await safe;
 }
 
 /** Atomically spend a login token. Returns {email, next, invite_id} or null. */

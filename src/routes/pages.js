@@ -203,7 +203,11 @@ export async function adminHideSender(ctx) {
   const rep = id && (await ctx.env.DB.prepare(`SELECT * FROM reports WHERE id = ? AND target_type = 'hello' AND sender_id IS NOT NULL`).bind(id).first());
   if (!rep) return notFound(ctx);
   const table = { artist: "artists", venue: "venues" }[rep.sender_type];
-  if (table) await ctx.env.DB.prepare(`UPDATE ${table} SET admin_hidden = 1 WHERE id = ?`).bind(rep.sender_id).run();
+  if (table) {
+    await ctx.env.DB.prepare(`UPDATE ${table} SET admin_hidden = 1 WHERE id = ?`).bind(rep.sender_id).run();
+    // A reported sender stops inviting too (admins are never paused).
+    await ctx.env.DB.prepare(`UPDATE users SET can_invite = 0 WHERE is_admin = 0 AND id = (SELECT user_id FROM ${table} WHERE id = ?)`).bind(rep.sender_id).run();
+  }
   await ctx.env.DB.prepare(`UPDATE reports SET resolved_at = ? WHERE id = ?`).bind(nowIso(), id).run();
   return redirect("/admin/reports");
 }

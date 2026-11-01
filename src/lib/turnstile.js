@@ -9,6 +9,16 @@ const TIMEOUT_MS = 5000;
 export const TEST_SITE_KEY = "1x00000000000000000000AA";
 export const TURNSTILE_FAIL_MESSAGE = "We could not check that you are a person. Please try again.";
 
+/** The always-pass test key may skip the action and hostname checks only on a local dev host. Anywhere else it fails closed. */
+function isLocalSite(env) {
+  try {
+    const h = new URL(env.SITE_URL).hostname;
+    return h === "localhost" || h === "127.0.0.1";
+  } catch {
+    return false;
+  }
+}
+
 export const turnstileOn = (env) => !!String(env.TURNSTILE_SITE_KEY || "").trim();
 
 /** Returns {ok:true} or {ok:false, reason}. Never throws. */
@@ -28,7 +38,7 @@ export async function verifyTurnstile(env, request, form, action, { fetchImpl = 
     return { ok: false, reason: "network" };
   }
   if (data?.success !== true) return { ok: false, reason: "rejected" };
-  if (String(env.TURNSTILE_SITE_KEY).trim() !== TEST_SITE_KEY) {
+  if (!(String(env.TURNSTILE_SITE_KEY).trim() === TEST_SITE_KEY && isLocalSite(env))) {
     if (data.action !== action) return { ok: false, reason: "action" };
     let host = "";
     try {

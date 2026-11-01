@@ -1,7 +1,7 @@
 import { html, raw } from "../lib/html.js";
 import { redirect } from "../lib/http.js";
 import { createLoginLink, signinAllowed, spendLoginToken, tokenEmail, upsertUserOnLogin, startSession, endSession, clearSessionCookie, safeNext, EMAIL_RE } from "../lib/auth.js";
-import { inviteOnly, findValidInvite, claimInvite, releaseInvite } from "../lib/invites.js";
+import { inviteOnly, findValidInvite, claimInviteAndCreateUser } from "../lib/invites.js";
 import { verifyTurnstile, TURNSTILE_FAIL_MESSAGE } from "../lib/turnstile.js";
 import { nowIso } from "../lib/dates.js";
 import { Fields } from "../lib/validate.js";
@@ -10,6 +10,8 @@ import { textField, checkField, choiceGroup, errorSummary, csrfInput, icon, turn
 import { mutation, halt } from "./util.js";
 
 const MIN_FILL = 2;
+
+const waitUntilOf = (ctx) => (ctx.execCtx && typeof ctx.execCtx.waitUntil === "function" ? (p) => ctx.execCtx.waitUntil(p) : null);
 
 const heading = (ctx) => (inviteOnly(ctx.env) ? "Sign in" : "Sign in or make an account");
 
@@ -117,12 +119,16 @@ export async function signinPost(ctx) {
     const member = await ctx.env.DB.prepare(`SELECT 1 AS x FROM users WHERE email = ?`).bind(email).first();
     if (!member) {
       const invite = code ? await findValidInvite(ctx.env, code) : null;
-      // No invite: create no token and send nothing, but answer exactly like a real sign-in so the form reveals nothing.
-      if (!invite) return checkPage(ctx, { link: null, emailed: true, email, unknown: true });
+      // No invite: send nothing and give no working link, but do the same work as for a member (a decoy token and a log row)
+      // and answer exactly like a real sign-in, so neither the page nor the response time reveals who is a member.
+      if (!invite) {
+        await createLoginLink(ctx.env, ctx.request, email, next, { unknown: true, waitUntil: waitUntilOf(ctx) });
+        return checkPage(ctx, { link: null, emailed: true, email, unknown: true });
+      }
       inviteId = invite.id;
     }
   }
-  const res = await createLoginLink(ctx.env, ctx.request, email, next, { inviteId });
+  const res = await createLoginLink(ctx.env, ctx.request, email, next, { inviteId, waitUntil: waitUntilOf(ctx) });
   return checkPage(ctx, { link: res.link, emailed: res.emailed, email });
 }
 
@@ -175,13 +181,10 @@ export async function verifyPost(ctx) {
   let user = await ctx.env.DB.prepare(`SELECT * FROM users WHERE email = ?`).bind(spent.email).first();
   if (!user && inviteOnly(ctx.env)) {
     // A new account. Spend the invite first (atomic), then create the user. An existing account never spends an invite.
-    const inviter = spent.invite_id ? await claimInvite(ctx.env, spent.invite_id) : null;
-    if (!inviter) return invalidInvitePage(ctx);
-    const now = nowIso();
-    const made = await ctx.env.DB.prepare(`INSERT OR IGNORE INTO users (email, created_at, invited_by) VALUES (?,?,?)`).bind(spent.email, now, inviter).run();
-    if (!made.meta.changes) await releaseInvite(ctx.env, spent.invite_id); // the account appeared in between: sign in, keep the invite
-    user = await upsertUserOnLogin(ctx.env, spent.email);
-    if (made.meta.changes) await ctx.env.DB.prepare(`UPDATE invites SET used_by_user_id = ? WHERE id = ?`).bind(user.id, spent.invite_id).run();
+    // Claim and account creation are one D1 batch (one transaction): if the user insert fails, the invite is not spent.
+    const out = spent.invite_id ? await claimInviteAndCreateUser(ctx.env, spent.invite_id, spent.email) : "invalid";
+    if (out === "invalid") return invalidInvitePage(ctx);
+    user = await upsertUserOnLogin(ctx.env, spent.email); // "exists": the account appeared in between, so sign in and keep the invite
   } else {
     user = await upsertUserOnLogin(ctx.env, spent.email);
   }

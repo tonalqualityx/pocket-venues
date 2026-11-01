@@ -1,7 +1,7 @@
 import { html } from "../lib/html.js";
 import { redirect } from "../lib/http.js";
 import { nowIso } from "../lib/dates.js";
-import { inviteStatus, inviteOnly } from "../lib/invites.js";
+import { inviteStatus, inviteOnly, pauseInviteTree } from "../lib/invites.js";
 import { r2On, movePhotosToR2 } from "../lib/photos.js";
 import { page, notFound } from "../views/layout.js";
 import { csrfInput } from "../views/components.js";
@@ -47,12 +47,13 @@ export async function adminInvites(ctx) {
     <h2 class="h3">Members and who invited them</h2>
     <div class="table-wrap"><table class="table">
       <caption class="sr">Members, who invited each, and whether they can invite</caption>
-      <thead><tr><th scope="col">Member</th><th scope="col">Invited by</th><th scope="col">Invites made</th><th scope="col">Inviting</th></tr></thead>
+      <thead><tr><th scope="col">Member</th><th scope="col">Invited by</th><th scope="col">Invites made</th><th scope="col">Inviting</th><th scope="col">Whole branch</th></tr></thead>
       <tbody>${members.results.map((u) => html`<tr>
         <th scope="row">${u.display_name || u.email}${u.is_admin ? " (admin)" : ""}</th>
         <td>${u.by_name || u.by_email || "Founder"}</td>
         <td>${u.sent}</td>
         <td><form class="inline" method="post" action="/admin/users/${u.id}/can-invite">${csrfInput(ctx)}<input type="hidden" name="value" value="${u.can_invite ? "0" : "1"}"><button class="btn btn-ghost" type="submit">${u.can_invite ? "Pause inviting" : "Allow inviting"}</button></form></td>
+        <td>${u.is_admin ? "" : html`<form class="inline" method="post" action="/admin/users/${u.id}/pause-tree">${csrfInput(ctx)}<button class="btn btn-ghost" type="submit">Pause inviting for this member and everyone they invited</button></form>`}</td>
       </tr>`)}</tbody>
     </table></div>
   </section>`;
@@ -79,9 +80,22 @@ export async function adminCanInvite(ctx) {
   return redirect(`/admin/invites?notice=${on ? "can_invite_on" : "can_invite_off"}`);
 }
 
+/** Pause inviting for a member and everyone below them in the invite tree, and withdraw the invites still waiting. */
+export async function adminPauseTree(ctx) {
+  await mutation(ctx);
+  if (!isAdmin(ctx)) return notFound(ctx);
+  const id = idParam(ctx.params.id);
+  if (!id) return notFound(ctx);
+  const exists = await ctx.env.DB.prepare(`SELECT 1 AS x FROM users WHERE id = ?`).bind(id).first();
+  if (!exists) return notFound(ctx);
+  await pauseInviteTree(ctx.env, id);
+  return redirect("/admin/invites?notice=tree_paused");
+}
+
 // ---- photos: move D1-stored photos to R2, a batch at a time ----
 export async function adminPhotos(ctx) {
   if (!isAdmin(ctx)) return notFound(ctx);
+  const after = Math.max(0, parseInt(ctx.url.searchParams.get("after"), 10) || 0);
   const c = await ctx.env.DB.prepare(`SELECT SUM(storage = 'd1') AS d1, SUM(storage = 'r2') AS r2 FROM images`).first();
   const on = r2On(ctx.env);
   const body = html`<section class="wrap narrow section">
@@ -89,16 +103,18 @@ export async function adminPhotos(ctx) {
     <h1 class="h1">Photo storage</h1>
     <p class="muted">${c?.r2 || 0} in R2, ${c?.d1 || 0} still in the database. ${on ? "R2 is connected." : "R2 is not connected here, so new photos go to the database."}</p>
     ${on && c?.d1
-      ? html`<form method="post" action="/admin/images/move-to-r2">${csrfInput(ctx)}<button class="btn btn-primary" type="submit">Move the next 20 to R2</button></form>`
+      ? html`<form method="post" action="/admin/images/move-to-r2">${csrfInput(ctx)}<input type="hidden" name="after" value="${after}"><button class="btn btn-primary" type="submit">Move the next 20 to R2</button></form>`
       : html`<p>${on ? "Nothing left to move." : "Connect the PHOTOS bucket first."}</p>`}
   </section>`;
   return page(ctx, { title: "Photo storage", body, noindex: true });
 }
 
 export async function adminMoveToR2(ctx) {
-  await mutation(ctx);
+  const form = await mutation(ctx);
   if (!isAdmin(ctx)) return notFound(ctx);
-  const res = await movePhotosToR2(ctx.env, 20);
+  // The page passes the last id it handled, so a photo that keeps failing cannot hold the queue: the next batch starts after it.
+  const after = Math.max(0, parseInt(form.get("after"), 10) || 0);
+  const res = await movePhotosToR2(ctx.env, 20, after);
   if (res.remaining === null) return redirect("/admin/photos");
-  return redirect("/admin/photos?notice=moved");
+  return redirect(`/admin/photos?notice=moved${res.next ? `&after=${res.next}` : ""}`);
 }

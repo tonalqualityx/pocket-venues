@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 W=(wrangler --config "$ROOT/wrangler.jsonc")
 SQL="DELETE FROM alert_mutes; DELETE FROM blocks; DELETE FROM email_log; DELETE FROM reports; DELETE FROM hellos;
 DELETE FROM tour_alerts; DELETE FROM tour_stops; DELETE FROM tours; DELETE FROM artists; DELETE FROM venues;
-DELETE FROM images; DELETE FROM login_tokens; DELETE FROM sessions; DELETE FROM rate_limits; DELETE FROM users;
+DELETE FROM images; DELETE FROM invites; DELETE FROM login_tokens; DELETE FROM sessions; DELETE FROM rate_limits; DELETE FROM users;
 DELETE FROM sqlite_sequence WHERE name <> 'places';"
 "${W[@]}" d1 execute pocket-venues --remote -y --command "$SQL" >/dev/null
 "${W[@]}" d1 execute pocket-venues --remote -y --file "$ROOT/seed/demo.sql" >/dev/null

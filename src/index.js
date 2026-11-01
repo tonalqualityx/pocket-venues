@@ -94,6 +94,7 @@ add("POST", "/admin/reports/:id/dismiss", pages.adminDismiss);
 add("GET", "/admin/invites", admin.adminInvites);
 add("POST", "/admin/invites/:id/revoke", admin.adminInviteRevoke);
 add("POST", "/admin/users/:id/can-invite", admin.adminCanInvite);
+add("POST", "/admin/users/:id/pause-tree", admin.adminPauseTree);
 add("GET", "/admin/photos", admin.adminPhotos);
 add("POST", "/admin/images/move-to-r2", admin.adminMoveToR2);
 

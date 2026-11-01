@@ -26,6 +26,7 @@ export const NOTICES = {
   invite_revoked: "Invite withdrawn.",
   can_invite_on: "That member can invite people again.",
   can_invite_off: "Inviting is paused for that member.",
+  tree_paused: "Inviting is paused for that member and everyone they invited. Their waiting invites are withdrawn.",
   moved: "Moved a batch of photos to R2.",
 };
 

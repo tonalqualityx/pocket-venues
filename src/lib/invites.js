@@ -7,7 +7,11 @@ export const INVITE_DAILY_LIMIT = 10;
 export const INVITE_NOTE_MAX = 280;
 export const CODE_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
-export const inviteOnly = (env) => String(env.INVITE_ONLY) === "true";
+/** Signup is invite-only unless INVITE_ONLY is exactly "false". A missing or odd value fails closed. */
+export const inviteOnly = (env) => String(env.INVITE_ONLY) !== "false";
+
+/** Invites from demo accounts (the public demo code in the seed) work only while DEMO_MODE is "true". */
+const demoOn = (env) => (String(env.DEMO_MODE) === "true" ? 1 : 0);
 
 /** Invites a member may have pending or used at once. Admins have no limit. */
 export function inviteAllowance(env) {
@@ -27,27 +31,65 @@ export async function findValidInvite(env, code) {
   return env.DB.prepare(
     `SELECT i.id, i.inviter_user_id, i.note, u.display_name AS inviter_name
      FROM invites i JOIN users u ON u.id = i.inviter_user_id
-     WHERE i.code_hash = ? AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ? AND u.can_invite = 1`
-  ).bind(await sha256Hex(c), nowIso()).first();
+     WHERE i.code_hash = ? AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ? AND u.can_invite = 1 AND (u.is_demo = 0 OR ?3 = 1)`
+  ).bind(await sha256Hex(c), nowIso(), demoOn(env)).first();
 }
 
 /**
- * Spend an invite for a new account. Atomic: only one caller can win the UPDATE, so two sign-ups with one code
- * create one account. Returns the inviter's user id, or null when the invite is no longer good.
+ * Spend an invite and create the account in ONE D1 batch (one transaction), so a failed insert cannot leave a spent invite
+ * with no account. Only one caller can win the claim, so two sign-ups with one code create one account.
+ * Returns "created", "exists" (the address already had an account: nothing is spent) or "invalid" (the invite is no longer good).
+ * A thrown error means the batch rolled back and the invite is untouched.
  */
-export async function claimInvite(env, inviteId) {
+export async function claimInviteAndCreateUser(env, inviteId, email) {
   const now = nowIso();
-  const row = await env.DB.prepare(
-    `UPDATE invites SET used_at = ?1 WHERE id = ?2 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?1
-       AND EXISTS (SELECT 1 FROM users u WHERE u.id = invites.inviter_user_id AND u.can_invite = 1)
-     RETURNING inviter_user_id`
-  ).bind(now, inviteId).first();
-  return row ? row.inviter_user_id : null;
+  const [claim, made] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE invites SET used_at = ?1 WHERE id = ?2 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?1
+         AND EXISTS (SELECT 1 FROM users u WHERE u.id = invites.inviter_user_id AND u.can_invite = 1 AND (u.is_demo = 0 OR ?3 = 1))`
+    ).bind(now, inviteId, demoOn(env)),
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO users (email, created_at, invited_by)
+       SELECT ?1, ?2, inviter_user_id FROM invites WHERE id = ?3 AND used_at = ?2 AND used_by_user_id IS NULL`
+    ).bind(email, now, inviteId),
+    env.DB.prepare(
+      `UPDATE invites SET used_by_user_id = (SELECT id FROM users WHERE email = ?1)
+       WHERE id = ?2 AND used_at = ?3 AND used_by_user_id IS NULL AND (SELECT changes()) = 1`
+    ).bind(email, inviteId, now),
+  ]);
+  if (!claim.meta.changes) return "invalid";
+  if (!made.meta.changes) {
+    await releaseInvite(env, inviteId); // the account appeared in between: sign in, keep the invite
+    return "exists";
+  }
+  return "created";
 }
 
 /** Undo a claim when the account turned out to exist already (an invite is never spent on an existing member). */
 export async function releaseInvite(env, inviteId) {
   await env.DB.prepare(`UPDATE invites SET used_at = NULL, used_by_user_id = NULL WHERE id = ?`).bind(inviteId).run();
+}
+
+/** A member must have made a profile (artist or venue) before they can invite anyone. Admins are exempt. */
+export async function hasProfile(env, userId) {
+  const r = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM artists WHERE user_id = ?1) + (SELECT COUNT(*) FROM venues WHERE user_id = ?1) AS n`).bind(userId).first();
+  return (r?.n || 0) > 0;
+}
+
+export const NEEDS_PROFILE = "Make your profile first, then you can invite people.";
+
+/** At most this many invite emails go to one address per 7 days, across all members. */
+export const INVITE_MAIL_PER_ADDRESS = 3;
+export const INVITE_MAIL_WINDOW_SEC = 7 * 86400;
+
+/** Pause inviting for a member and everyone below them in the invite tree, and withdraw their waiting invites. Admins are never paused. */
+export async function pauseInviteTree(env, userId) {
+  const tree = `WITH RECURSIVE tree(id) AS (SELECT id FROM users WHERE id = ?1 UNION SELECT u.id FROM users u JOIN tree t ON u.invited_by = t.id) SELECT id FROM tree`;
+  const [paused, revoked] = await env.DB.batch([
+    env.DB.prepare(`UPDATE users SET can_invite = 0 WHERE is_admin = 0 AND id IN (${tree})`).bind(userId),
+    env.DB.prepare(`UPDATE invites SET revoked_at = ?2 WHERE used_at IS NULL AND revoked_at IS NULL AND inviter_user_id IN (${tree}) AND inviter_user_id NOT IN (SELECT id FROM users WHERE is_admin = 1)`).bind(userId, nowIso()),
+  ]);
+  return { paused: paused.meta.changes, revoked: revoked.meta.changes };
 }
 
 /** How many of a member's invites count against their allowance: waiting or used. Withdrawn and expired ones do not. */

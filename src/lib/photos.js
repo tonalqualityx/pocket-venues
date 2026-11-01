@@ -32,10 +32,14 @@ export async function deletePhotoObject(env, key) {
   }
 }
 
-/** Move one batch of D1-stored photos to R2. Idempotent: rows already in R2 are skipped. Returns {moved, remaining}. */
-export async function movePhotosToR2(env, batch = 20) {
-  if (!r2On(env)) return { moved: 0, remaining: null };
-  const rows = await env.DB.prepare(`SELECT id, key, content_type, data FROM images WHERE storage = 'd1' ORDER BY id LIMIT ?`).bind(batch).all();
+/**
+ * Move one batch of D1-stored photos to R2, starting after image id `afterId`. Idempotent: rows already in R2 are skipped.
+ * Returns {moved, remaining, next}: next is the last id looked at (pass it back as afterId), or null when the batch was short, i.e. the end.
+ * The cursor means a row that keeps failing is passed over instead of blocking every later batch.
+ */
+export async function movePhotosToR2(env, batch = 20, afterId = 0) {
+  if (!r2On(env)) return { moved: 0, remaining: null, next: null };
+  const rows = await env.DB.prepare(`SELECT id, key, content_type, data FROM images WHERE storage = 'd1' AND id > ? ORDER BY id LIMIT ?`).bind(afterId, batch).all();
   let moved = 0;
   for (const r of rows.results) {
     try {
@@ -47,5 +51,6 @@ export async function movePhotosToR2(env, batch = 20) {
     }
   }
   const left = await env.DB.prepare(`SELECT COUNT(*) AS n FROM images WHERE storage = 'd1'`).first();
-  return { moved, remaining: left?.n || 0 };
+  const last = rows.results.length ? rows.results[rows.results.length - 1].id : null;
+  return { moved, remaining: left?.n || 0, next: rows.results.length >= batch ? last : null };
 }

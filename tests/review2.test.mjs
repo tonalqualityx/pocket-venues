@@ -434,6 +434,8 @@ test("reports: a reported hello keeps a snapshot; the admin sees the note and ca
   assert.equal((await admin.post(`/admin/reports/${rid2}/hide-sender`, {})).status, 303);
   assert.equal((await new Client().get(`/a/${art2.slug}`)).status, 404, "the sender's profile is hidden");
   assert.equal(sql(`SELECT resolved_at IS NOT NULL AS done FROM reports WHERE id = ${rid2}`)[0].done, 1);
+  assert.equal(sql(`SELECT can_invite FROM users WHERE email = '${s2.email}'`)[0].can_invite, 0, "a hidden sender stops inviting too");
+  assert.equal(sql(`SELECT can_invite FROM users WHERE email = '${r.email}'`)[0].can_invite, 1, "the reporter is untouched");
   void rid;
 });
 

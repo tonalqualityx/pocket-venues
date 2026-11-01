@@ -61,13 +61,16 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 4. Keep `DEMO_MODE=true` and `DEMO_SHOW_ADMIN_LINK=false` on any shared preview. `DEMO_MODE=false` sends real email. `SITE_URL` already
    points at the preview; change it with any custom domain, because origin checks and digest links use it.
 5. `wrangler deploy`. Nothing in this repo deploys, touches DNS, or uses `--remote`.
-6. **Round 2 switches** (details below): apply migration `0003_invites.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
+6. **Launch on a fresh database, never the preview one.** The preview D1 holds the demo seed, including the public demo invite code
+   (`demo-invite-open-door-0001`) and its demo accounts. Create a new D1, apply the migrations there, and point `wrangler.jsonc` at it. Never run
+   `demo-seed` or `scripts/remote-reset-demo.sh` against it. (As a backstop, invites from demo accounts are refused unless `DEMO_MODE` is `"true"`.)
+7. **Round 2 switches** (details below): apply migration `0003_invites.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
 
 ### Round 2 config
 
 | Var / secret | What it does |
 |---|---|
-| `INVITE_ONLY` | `"true"` (default in `wrangler.jsonc`): new accounts need an invite. Anything else: open signup, as in round 1. |
+| `INVITE_ONLY` | Signup is invite-only unless the value is exactly `"false"`; a missing or odd value also means invite-only. `"true"` in `wrangler.jsonc`. |
 | `INVITES_PER_MEMBER` | `"5"`: invites a member may have waiting or used at once. Admins have no limit. |
 | `TURNSTILE_SITE_KEY` | Public site key. **Empty in `wrangler.jsonc` = Turnstile off.** |
 | `TURNSTILE_SECRET` | Secret for siteverify. Never in a file: `wrangler secret put TURNSTILE_SECRET`. |
@@ -77,7 +80,7 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 (site `1x00000000000000000000AA`, secret `1x0000000000000000000000000000000AA`). They are public values, not credentials. To turn it on for the preview:
 create a Turnstile widget for the workers.dev hostname (and later pocketvenues.com) in the Cloudflare dashboard, put the site key in
 `TURNSTILE_SITE_KEY` in `wrangler.jsonc`, then `wrangler secret put TURNSTILE_SECRET`. With a real key the server also checks that the widget's
-`action` and `hostname` match. Turnstile needs JavaScript, so signing in without JavaScript says so and fails politely while it is on.
+`action` and `hostname` match. The test key skips those checks only when `SITE_URL` is `localhost` or `127.0.0.1`. Turnstile needs JavaScript, so signing in without JavaScript says so and fails politely while it is on.
 
 **R2 photos.** The binding `PHOTOS` points at bucket `pocket-venues-photos`. Local dev simulates it, no account needed. Before the first deploy:
 `wrangler r2 bucket create pocket-venues-photos`. Without the binding the app still works and keeps new photos in D1. After deploying with the

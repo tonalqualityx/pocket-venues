@@ -2,7 +2,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { BASE, Client, newUser, adminUser, demoUser, mintInvite, rnd, sql, stripTags, TS_TOKEN } from "./helpers.mjs";
+import { BASE, Client, newUser as baseNewUser, createArtist, adminUser, demoUser, mintInvite, rnd, sql, stripTags, TS_TOKEN } from "./helpers.mjs";
+
+// A member must have a profile before they can invite (review round 2, #3a), so these tests make one first.
+const newUser = async (label) => {
+  const c = await baseNewUser(label);
+  await createArtist(c);
+  return c;
+};
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const codeFrom = (text) => {
@@ -26,14 +33,15 @@ test("a stranger without an invite gets no token, no email, and the same kind of
   const r = await c.requestLink(email, { invite: null });
   assert.equal(r.status, 200);
   assert.equal(r.link, null, "no link for a stranger");
-  assert.equal(sql(`SELECT COUNT(*) AS n FROM login_tokens WHERE email = '${email}'`)[0].n, 0, "no token was created");
-  assert.equal(sql(`SELECT COUNT(*) AS n FROM email_log WHERE to_email = '${email}'`)[0].n, 0, "nothing was sent");
+  // Same work as a member (so timing tells nothing): a decoy token that can never sign anyone in, and a suppressed log row. Nothing is sent.
+  assert.deepEqual(sql(`SELECT decoy FROM login_tokens WHERE email = '${email}'`).map((x) => x.decoy), [1], "only a decoy token was created");
+  assert.deepEqual(sql(`SELECT mode FROM email_log WHERE to_email = '${email}'`).map((x) => x.mode), ["suppressed"], "nothing was sent");
   assert.match(stripTags(r.text), /does not have an account\. Pocket Venues is invite-only for now/, "demo mode says so on screen");
   assert.match(stripTags(r.text), /New here\? Pocket Venues is invite-only for now\. Ask a member for an invite, or join the waitlist at pocketvenues\.com/);
   // a bad code is treated like no code
   const bad = await new Client().requestLink(email, { invite: "x".repeat(22) });
   assert.equal(bad.link, null);
-  assert.equal(sql(`SELECT COUNT(*) AS n FROM login_tokens WHERE email = '${email}'`)[0].n, 0);
+  assert.equal(sql(`SELECT COUNT(*) AS n FROM login_tokens WHERE email = '${email}' AND decoy = 0`)[0].n, 0, "no real token");
   // an existing account signs in as always, with or without a code
   const d = await new Client().requestLink("demo@pocketvenues.com", { invite: null });
   assert.ok(d.link, "members still get their link");

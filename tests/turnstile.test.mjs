@@ -2,7 +2,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { verifyTurnstile, turnstileOn, TEST_SITE_KEY, TURNSTILE_FAIL_MESSAGE } from "../src/lib/turnstile.js";
-import { Client, newUser, rnd, sql, stripTags, TS_TOKEN } from "./helpers.mjs";
+import { Client, newUser as baseNewUser, createArtist, rnd, sql, stripTags, TS_TOKEN } from "./helpers.mjs";
+
+// A member must have a profile before they can invite (review round 2, #3a), so these tests make one first.
+const newUser = async (label) => {
+  const c = await baseNewUser(label);
+  await createArtist(c);
+  return c;
+};
 
 const REAL = { TURNSTILE_SITE_KEY: "0x4AAAAAAAreal", TURNSTILE_SECRET: "s3cret", SITE_URL: "https://pocketvenues.example" };
 const TEST = { TURNSTILE_SITE_KEY: TEST_SITE_KEY, TURNSTILE_SECRET: "1x0000000000000000000000000000000AA", SITE_URL: "http://127.0.0.1:8787" };

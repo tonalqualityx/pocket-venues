@@ -112,7 +112,7 @@ test("movePhotosToR2 moves D1 rows in batches of 20 and is idempotent", async ()
     prepare(q) {
       return {
         bind: (...a) => ({
-          all: async () => ({ results: state.filter((r) => r.storage === "d1").slice(0, a[0]) }),
+          all: async () => ({ results: state.filter((r) => r.storage === "d1" && r.id > a[0]).slice(0, a[1]) }),
           first: async () => ({ n: state.filter((r) => r.storage === "d1").length }),
           run: async () => {
             const r = state.find((x) => x.id === a[0] && x.storage === "d1");
@@ -124,12 +124,12 @@ test("movePhotosToR2 moves D1 rows in batches of 20 and is idempotent", async ()
       };
     },
   };
-  assert.deepEqual(await movePhotosToR2({ DB, PHOTOS }), { moved: 20, remaining: 5 });
+  assert.deepEqual(await movePhotosToR2({ DB, PHOTOS }), { moved: 20, remaining: 5, next: 20 });
   assert.equal(PHOTOS.objects.size, 20);
-  assert.deepEqual(await movePhotosToR2({ DB, PHOTOS }), { moved: 5, remaining: 0 });
-  assert.deepEqual(await movePhotosToR2({ DB, PHOTOS }), { moved: 0, remaining: 0 });
+  assert.deepEqual(await movePhotosToR2({ DB, PHOTOS }), { moved: 5, remaining: 0, next: null });
+  assert.deepEqual(await movePhotosToR2({ DB, PHOTOS }), { moved: 0, remaining: 0, next: null });
   assert.equal(PHOTOS.objects.get("0".repeat(32)).opts.httpMetadata.contentType, "image/png");
-  assert.deepEqual(await movePhotosToR2({ DB }), { moved: 0, remaining: null }, "no bucket, nothing to do");
+  assert.deepEqual(await movePhotosToR2({ DB }), { moved: 0, remaining: null, next: null }, "no bucket, nothing to do");
 });
 
 test("end to end: a profile photo is stored in R2, served from it, and removed with the photo", async () => {

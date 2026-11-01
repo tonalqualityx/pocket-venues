@@ -23,12 +23,17 @@ export async function sendEmail(env, { kind, to, subject, text, html, logBody = 
   } else {
     console.log(`[demo] would email ${kind} to ${to}: ${subject}`);
   }
+  await logEmail(env, { kind, to, subject, body: logBody ? text : null, mode });
+  return { ok: mode !== "failed", mode };
+}
+
+/** Write one email_log row. Never throws. mode: demo | sent | failed | suppressed (an address we deliberately did not mail). */
+export async function logEmail(env, { kind, to, subject, body = null, mode }) {
   try {
     await env.DB.prepare(`INSERT INTO email_log (kind, to_email, subject, body, mode, created_at) VALUES (?,?,?,?,?,?)`)
-      .bind(kind, to, subject, logBody ? text : null, mode, nowIso())
+      .bind(kind, to, subject, body, mode, nowIso())
       .run();
   } catch (e) {
     console.error("email_log failed:", e?.message);
   }
-  return { ok: mode !== "failed", mode };
 }

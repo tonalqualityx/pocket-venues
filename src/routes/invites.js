@@ -1,10 +1,11 @@
 import { html } from "../lib/html.js";
 import { redirect } from "../lib/http.js";
-import { EMAIL_RE, rateLimit } from "../lib/auth.js";
+import { EMAIL_RE, rateLimit, defer } from "../lib/auth.js";
 import { sendEmail } from "../lib/email.js";
 import { nowIso } from "../lib/dates.js";
 import { Fields } from "../lib/validate.js";
-import { inviteAllowance, inviteOnly, createInvite, inviteLink, invitesLeft, inviteStatus, INVITE_DAILY_LIMIT, INVITE_NOTE_MAX, INVITE_DAYS } from "../lib/invites.js";
+import { sha256Hex } from "../lib/http.js";
+import { inviteAllowance, inviteOnly, createInvite, hasProfile, NEEDS_PROFILE, INVITE_MAIL_PER_ADDRESS, INVITE_MAIL_WINDOW_SEC, inviteLink, invitesLeft, inviteStatus, INVITE_DAILY_LIMIT, INVITE_NOTE_MAX, INVITE_DAYS } from "../lib/invites.js";
 import { verifyTurnstile, TURNSTILE_FAIL_MESSAGE } from "../lib/turnstile.js";
 import { page, notFound } from "../views/layout.js";
 import { textField, textareaField, errorSummary, csrfInput, icon, emptyState, turnstileWidget } from "../views/components.js";
@@ -15,9 +16,15 @@ const STATUS_LABEL = { waiting: "Waiting", expired: "Expired", withdrawn: "Withd
 const statusBadge = (st, name) =>
   st === "joined" ? html`<span class="badge badge-live">Joined${name ? html` as ${name}` : ""}</span>` : st === "waiting" ? html`<span class="badge badge-tour">Waiting</span>` : html`<span class="badge badge-muted">${STATUS_LABEL[st]}</span>`;
 
-function inviteEmail(who, note, link) {
-  const text = `${who} invited you to Pocket Venues.\n\n${note ? `They wrote: ${note}\n\n` : ""}Pocket Venues is a free place for musicians and people with a room to find each other, for house concerts. No fees, no booking agents.\n\nYour invite link works once and lasts ${INVITE_DAYS} days:\n${link}\n\nIf you were not expecting this, you can ignore this email.`;
-  const page_ = html`<p>${who} invited you to Pocket Venues.</p>${note ? html`<blockquote>${note}</blockquote>` : ""}<p>Pocket Venues is a free place for musicians and people with a room to find each other, for house concerts. No fees, no booking agents.</p><p><a href="${link}">Accept your invite</a></p><p>The link works once and lasts ${INVITE_DAYS} days. If you were not expecting this, you can ignore this email.</p>`;
+export const INVITE_SUBJECT = "You're invited to Pocket Venues";
+
+/**
+ * The invite email carries nothing a member wrote except the inviter's display name, as plain text: no note, no member links.
+ * The only link is ours. The note is shown on the /join page.
+ */
+export function inviteEmail(who, link) {
+  const text = `${who} invited you to Pocket Venues.\n\nPocket Venues is a free place for musicians and people with a room to find each other, for house concerts. No fees, no booking agents.\n\nYour invite link works once and lasts ${INVITE_DAYS} days:\n${link}\n\nIf you were not expecting this, you can ignore this email.`;
+  const page_ = html`<p>${who} invited you to Pocket Venues.</p><p>Pocket Venues is a free place for musicians and people with a room to find each other, for house concerts. No fees, no booking agents.</p><p><a href="${link}">Accept your invite</a></p><p>The link works once and lasts ${INVITE_DAYS} days. If you were not expecting this, you can ignore this email.</p>`;
   return { text, html: page_.s };
 }
 
@@ -30,9 +37,11 @@ async function listFor(ctx) {
 }
 
 async function invitesView(ctx, { values = {}, errors = {}, status = 200, fresh = null } = {}) {
-  const [rows, left] = await Promise.all([listFor(ctx), invitesLeft(ctx.env, ctx.user)]);
+  const [rows, left, profiled] = await Promise.all([listFor(ctx), invitesLeft(ctx.env, ctx.user), ctx.user.is_admin ? true : hasProfile(ctx.env, ctx.user.id)]);
   const paused = ctx.user.can_invite === 0;
-  const form = paused
+  const form = !profiled
+    ? html`<p class="notice-inline">${NEEDS_PROFILE} <a href="/dashboard">Go to your dashboard</a>.</p>`
+    : paused
     ? html`<p class="notice-inline">Inviting is paused on your account. If you think that is a mistake, use the Report link on any page or ask the person who invited you.</p>`
     : left === 0
       ? html`<p class="muted">You have used all your invites. If one of them goes unused, withdraw it below and the spot comes back.</p>`
@@ -40,7 +49,7 @@ async function invitesView(ctx, { values = {}, errors = {}, status = 200, fresh 
           ${csrfInput(ctx)}
           ${errorSummary(errors)}
           ${textField({ name: "email", label: "Their email address", type: "email", value: values.email || "", autocomplete: "off", inputmode: "email", required: true, error: errors.email, hint: "Only so you can keep track. They can sign up with any address." })}
-          ${textareaField({ name: "note", label: "A note for them", value: values.note || "", chars: INVITE_NOTE_MAX, rows: 3, optional: true, hint: "They will see this on their invite." })}
+          ${textareaField({ name: "note", label: "A note for them", value: values.note || "", chars: INVITE_NOTE_MAX, rows: 3, optional: true, hint: "They will see this on the invite page, not in the email." })}
           ${turnstileWidget(ctx, "invite", "Sending an invite")}
           <button class="btn btn-primary" type="submit">${icon("mail")}Create invite</button>
         </form>`;
@@ -50,7 +59,7 @@ async function invitesView(ctx, { values = {}, errors = {}, status = 200, fresh 
     <p class="muted" id="left">${left === null ? "As an admin you have no limit." : `${left} of ${inviteAllowance(ctx.env)} invites left.`}</p>
     ${fresh
       ? html`<div class="rail-card invite-fresh" role="status"><h2 class="h3">${icon("check")}Your invite is ready</h2>
-          <p>${fresh.emailed ? html`We emailed it to <strong>${fresh.email}</strong>. You can also send the link yourself. It is shown only this once.` : "Send this link to them yourself. It is shown only this once."}</p>
+          <p>${fresh.emailed ? html`We are emailing it to <strong>${fresh.email}</strong>. You can also send the link yourself. It is shown only this once.` : fresh.capped ? html`We did not email it, because <strong>${fresh.email}</strong> has already been sent several invites this week. Send this link to them yourself. It is shown only this once.` : "Send this link to them yourself. It is shown only this once."}</p>
           <p class="invite-link"><input class="input" type="text" name="invite_link" readonly value="${fresh.link}" aria-label="Invite link" data-invite-link></p>
           <p><button class="btn btn-ghost" type="button" data-copy-invite hidden>Copy link</button></p></div>`
       : ""}
@@ -83,6 +92,7 @@ export async function inviteCreate(ctx) {
   const email = f.get("email").toLowerCase();
   const note = f.text("note", { label: "your note", max: INVITE_NOTE_MAX, multiline: true });
   const values = { email, note };
+  if (!ctx.user.is_admin && !(await hasProfile(ctx.env, ctx.user.id))) return invitesView(ctx, { values, errors: { email: NEEDS_PROFILE }, status: 403 });
   if (ctx.user.can_invite === 0) return invitesView(ctx, { values, status: 403 });
   if (!EMAIL_RE.test(email) || email.length > 254) f.fail("email", "That email address does not look right.");
   if (!f.ok) return invitesView(ctx, { values, errors: f.errors, status: 422 });
@@ -102,13 +112,18 @@ export async function inviteCreate(ctx) {
   const link = inviteLink(ctx.env, ctx.request, made.code);
   const demo = String(ctx.env.DEMO_MODE) === "true";
   let emailed = false;
-  if (!demo) {
+  let capped = false;
+  // At most 3 invite emails per address per 7 days, across all members. Beyond that the invite exists and the link is shown, but nothing is sent.
+  const mailOk = await rateLimit(ctx.env, `invite-mail:${(await sha256Hex(email)).slice(0, 32)}`, INVITE_MAIL_PER_ADDRESS, INVITE_MAIL_WINDOW_SEC);
+  if (!mailOk) capped = true;
+  else if (!demo) {
     const who = ctx.user.display_name || "A Pocket Venues member";
-    const mail = inviteEmail(who, note, link);
-    const sent = await sendEmail(ctx.env, { kind: "invite", to: email, subject: `${who} invited you to Pocket Venues`, text: mail.text, html: mail.html, logBody: false });
-    emailed = sent.ok;
+    const mail = inviteEmail(who, link);
+    // After the response: the mail API is never waited on.
+    await defer(ctx.execCtx && typeof ctx.execCtx.waitUntil === "function" ? (p) => ctx.execCtx.waitUntil(p) : null, sendEmail(ctx.env, { kind: "invite", to: email, subject: INVITE_SUBJECT, text: mail.text, html: mail.html, logBody: false }));
+    emailed = true;
   }
-  return invitesView(ctx, { fresh: { link, email, emailed } });
+  return invitesView(ctx, { fresh: { link, email, emailed, capped } });
 }
 
 export async function inviteWithdraw(ctx) {
