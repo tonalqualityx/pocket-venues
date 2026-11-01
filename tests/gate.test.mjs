@@ -66,7 +66,7 @@ describe("origin check (finding 17)", () => {
     // round 2 config: invite-only, mail from the product's own domain, Turnstile off until a widget exists, photos bucket bound
     const cfg = lines.join("\n");
     assert.match(cfg, /"INVITE_ONLY":\s*"true"/);
-    assert.match(cfg, /"FROM_EMAIL":\s*"hello@pocketvenues\.com"/);
+    assert.match(cfg, /"FROM_EMAIL":\s*"no-reply@pocketvenues\.com"/);
     assert.match(cfg, /"TURNSTILE_SITE_KEY":\s*""/);
     assert.match(cfg, /"binding":\s*"PHOTOS"[^}]*"bucket_name":\s*"pocket-venues-photos"/);
     assert.match(cfg, /"DEMO_MODE":\s*"true"/);

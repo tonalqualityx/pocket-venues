@@ -17,7 +17,7 @@ can't run Cron Triggers, which touring-alert digests need, and lack Workers Logs
 | Pages + API | Worker `pocket-venues`, server-rendered HTML + small vanilla JS; `public/` as static assets |
 | Data | D1 database `pocket-venues` (SQLite) |
 | Photos | **R2** bucket `pocket-venues-photos` (binding `PHOTOS`), client-resized WebP (<= 1200px, <= 400 KB). The server rewrites every upload without metadata (EXIF/GPS/XMP/comments) and refuses anything that does not parse. Addressed by a random 128-bit key (also the R2 object key). `images.storage` is `'r2'` or `'d1'`; without the binding new photos fall back to D1 (base64 in `images.data`). See "Photos in R2" below. |
-| Login email + touring alert email | `send_email` binding (Email Sending, keyless). Sender `hello@pocketvenues.com` (Email Sending is enabled on the pocketvenues.com zone). `DEMO_MODE=true` on the preview, so nothing is sent there. |
+| Login email + touring alert email | `send_email` binding (Email Sending, keyless). Sender `no-reply@pocketvenues.com` until pocketvenues.com has an inbox, then `hello@` (Email Sending is enabled on the pocketvenues.com zone). `DEMO_MODE=true` on the preview, so nothing is sent there. |
 | Digests | Cron Trigger, daily 13:00 UTC: touring alerts digest |
 | Bot defence | Honeypot + min-fill-time on public forms, plus **Turnstile** on sign-in and invite creation (see below) |
 | Geo | Census 2024 Gazetteer places + active county subdivisions -> `places` table (~40.8k US places, lat/lng). Default "near" = nearest place to `request.cf` lat/lng. |

@@ -74,7 +74,7 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 | `INVITES_PER_MEMBER` | `"5"`: invites a member may have waiting or used at once. Admins have no limit. |
 | `TURNSTILE_SITE_KEY` | Public site key. **Empty in `wrangler.jsonc` = Turnstile off.** |
 | `TURNSTILE_SECRET` | Secret for siteverify. Never in a file: `wrangler secret put TURNSTILE_SECRET`. |
-| `FROM_EMAIL` | `hello@pocketvenues.com` (Email Sending is enabled on that zone). `DEMO_MODE=true` still means nothing is sent. |
+| `FROM_EMAIL` | `no-reply@pocketvenues.com` (Email Sending is enabled on that zone). There is no inbox on pocketvenues.com yet (Mike, 2026-11-01); switch to `hello@pocketvenues.com` once one exists. `DEMO_MODE=true` still means nothing is sent. |
 
 **Turnstile.** Locally the dev scripts and `.dev.vars.example` use Cloudflare's documented always-pass test keys
 (site `1x00000000000000000000AA`, secret `1x0000000000000000000000000000000AA`). They are public values, not credentials. To turn it on for the preview:

@@ -34,7 +34,7 @@
     // The preview URL. Local dev overrides it through .dev.vars (see .dev.vars.example); origin checks accept exactly this origin.
     "SITE_URL": "https://pocket-venues.mike-837.workers.dev",
     // Sending is enabled on the pocketvenues.com zone. DEMO_MODE stays "true" on the preview, so nothing is sent there.
-    "FROM_EMAIL": "hello@pocketvenues.com",
+    "FROM_EMAIL": "no-reply@pocketvenues.com",
     "FROM_NAME": "Pocket Venues",
     // Where "near me" starts when we do not know better (see README Assumptions).
     "DEFAULT_PLACE": "Burlington, VT",
