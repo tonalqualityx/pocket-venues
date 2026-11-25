@@ -1,6 +1,7 @@
 import { randomToken, sha256Hex } from "./http.js";
 import { addMinutes, nowIso } from "./dates.js";
 import { siteOrigin } from "./auth.js";
+import { settingValue } from "./settings.js";
 
 export const INVITE_DAYS = 30;
 export const INVITE_DAILY_LIMIT = 10;
@@ -22,10 +23,13 @@ export function inviteOnly(env, settings) {
 /** Invites from demo accounts (the public demo code in the seed) work only while DEMO_MODE is "true". */
 const demoOn = (env) => (String(env.DEMO_MODE) === "true" ? 1 : 0);
 
-/** Invites a member may have pending or used at once. Admins have no limit. */
-export function inviteAllowance(env) {
-  const n = parseInt(env.INVITES_PER_MEMBER, 10);
-  return Number.isInteger(n) && n >= 0 && n < 1000 ? n : 5;
+/**
+ * Invites a member may have pending or used at once. Admins have no limit (see invitesLeft and createInvite).
+ * `settings` is the request's loaded settings: a stored invites_per_member (0 to 20) wins; a missing, bad or unreadable one falls back to
+ * the INVITES_PER_MEMBER Worker variable. 0 means members cannot invite.
+ */
+export function inviteAllowance(env, settings) {
+  return parseInt(settingValue(env, settings, "invites_per_member"), 10);
 }
 
 export const inviteLink = (env, request, code) => `${siteOrigin(env, request)}/join?code=${code}`;
@@ -109,26 +113,27 @@ export async function invitesCounted(env, userId) {
   return r?.n || 0;
 }
 
-export async function invitesLeft(env, user) {
+export async function invitesLeft(env, user, settings) {
   if (user.is_admin) return null; // no limit
-  return Math.max(0, inviteAllowance(env) - (await invitesCounted(env, user.id)));
+  return Math.max(0, inviteAllowance(env, settings) - (await invitesCounted(env, user.id)));
 }
 
 /**
  * Create an invite. The allowance is checked inside the INSERT, so two quick requests cannot both take the last slot.
  * Returns {code, id} or null when the member has no invites left.
  */
-export async function createInvite(env, user, { email, note }) {
+export async function createInvite(env, user, { email, note, settings }) {
   const code = randomToken(16);
   const now = nowIso();
-  const limit = user.is_admin ? 1_000_000 : inviteAllowance(env);
+  const expiresAt = addMinutes(now, INVITE_DAYS * 1440);
+  const limit = user.is_admin ? 1_000_000 : inviteAllowance(env, settings);
   const res = await env.DB.prepare(
     `INSERT INTO invites (code_hash, inviter_user_id, invitee_email, note, created_at, expires_at)
      SELECT ?1, ?2, ?3, ?4, ?5, ?6
      WHERE (SELECT COUNT(*) FROM invites WHERE inviter_user_id = ?2 AND revoked_at IS NULL AND (used_at IS NOT NULL OR expires_at > ?5)) < ?7`
-  ).bind(await sha256Hex(code), user.id, email, note || null, now, addMinutes(now, INVITE_DAYS * 1440), limit).run();
+  ).bind(await sha256Hex(code), user.id, email, note || null, now, expiresAt, limit).run();
   if (!res.meta.changes) return null;
-  return { code, id: res.meta.last_row_id };
+  return { code, id: res.meta.last_row_id, expires_at: expiresAt };
 }
 
 export const inviteStatus = (row) => (row.used_at ? "joined" : row.revoked_at ? "withdrawn" : row.expires_at <= nowIso() ? "expired" : "waiting");

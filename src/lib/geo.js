@@ -1,4 +1,5 @@
 import { esc } from "./html.js";
+import { settingValue } from "./settings.js";
 
 const R_MI = 3958.7613;
 const NEAR_FIRST = "CASE WHEN state IN ('VT','NH','MA','ME','NY','CT','RI') THEN 0 ELSE 1 END";
@@ -70,10 +71,14 @@ export async function nearestPlace(env, lat, lng) {
   return best;
 }
 
-/** Where "near" starts. Honors request.cf only when USE_CF_GEO is on and the visitor is in the US. */
-export async function defaultPlace(env, request) {
-  if (String(env.USE_CF_GEO) === "true") {
-    const cf = request.cf || {};
+/**
+ * Where "near" starts. `settings` is the request's loaded settings: use_visitor_location (else the USE_CF_GEO variable) decides whether
+ * request.cf is honored (US visitors only), and default_place (else the DEFAULT_PLACE variable) is the fallback. A stored place that no
+ * longer resolves falls back to the variable, then to the first place in the table.
+ */
+export async function defaultPlace(env, request, settings) {
+  if (settingValue(env, settings, "use_visitor_location") === "true") {
+    const cf = request?.cf || {};
     const lat = parseFloat(cf.latitude);
     const lng = parseFloat(cf.longitude);
     if (cf.country === "US" && Number.isFinite(lat) && Number.isFinite(lng)) {
@@ -81,7 +86,9 @@ export async function defaultPlace(env, request) {
       if (p) return p;
     }
   }
-  return (await resolvePlace(env, env.DEFAULT_PLACE || "Burlington, VT")) || (await env.DB.prepare(`SELECT * FROM places ORDER BY id LIMIT 1`).first());
+  const stored = settingValue(env, settings, "default_place");
+  const fromVar = String(env.DEFAULT_PLACE || "").trim() || "Burlington, VT";
+  return (await resolvePlace(env, stored)) || (stored !== fromVar && (await resolvePlace(env, fromVar))) || (await env.DB.prepare(`SELECT * FROM places ORDER BY id LIMIT 1`).first());
 }
 
 export function datalistOptions(id) {

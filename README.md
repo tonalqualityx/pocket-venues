@@ -73,7 +73,8 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 | Var / secret | What it does |
 |---|---|
 | `INVITE_ONLY` | The default signup mode, used only while no stored setting exists: invite-only unless the value is exactly `"false"`; a missing or odd value also means invite-only. `"true"` in `wrangler.jsonc`. An admin changes the live mode on `/admin/settings` (stored in D1, no deploy); a stored value wins over this variable. |
-| `INVITES_PER_MEMBER` | `"5"`: invites a member may have waiting or used at once. Admins have no limit. |
+| `INVITES_PER_MEMBER` | `"5"`: invites a member may have waiting or used at once. Admins have no limit. The default only: an admin can change the live number (0 to 20; 0 means members cannot invite) on `/admin/settings`, and a missing or bad stored value falls back to this. |
+| `DEFAULT_PLACE` / `USE_CF_GEO` | Where "near me" starts, and whether it guesses the visitor's place from `request.cf`. Defaults only: `/admin/settings` can store a default place and an on or off for visitor location; a missing or bad stored value falls back to these. |
 | `TURNSTILE_SITE_KEY` | Public site key. Set to the "Pocket Venues" widget (`0x4AAAAAAFvxe8N0XYJtgeCb`, hosts: the workers.dev preview, pocketvenues.com, www) since 2026-11-01; its secret is set. Empty = Turnstile off. |
 | `TURNSTILE_SECRET` | Secret for siteverify. Never in a file: `wrangler secret put TURNSTILE_SECRET`. |
 | `FROM_EMAIL` | `no-reply@pocketvenues.com` (Email Sending is enabled on that zone). There is no inbox on pocketvenues.com yet (Mike, 2026-11-01); switch to `hello@pocketvenues.com` once one exists. `DEMO_MODE=true` still means nothing is sent. |
@@ -88,13 +89,13 @@ create a Turnstile widget for the workers.dev hostname (and later pocketvenues.c
 `wrangler r2 bucket create pocket-venues-photos`. Without the binding the app still works and keeps new photos in D1. After deploying with the
 bucket, sign in as an admin, open `/admin/photos` and press "Move the next 20 to R2" until none are left (it is safe to repeat).
 
-**Settings.** `/admin/settings` is the admin page for values that should change without a deploy. The first is signup: invite-only or open. Settings live in
+**Settings.** `/admin/settings` is the admin page for values that should change without a deploy. Signup comes first: a pill shows invite-only or open, and opening goes through a confirm page (a POST to open without the confirm field only shows that page). Then invites per member (0 to 20), the default place (autocomplete, must be a known place) and whether searches start near the visitor. Each setting shows its change history. Settings live in
 the D1 table `settings` (key, value, who, when) with every change also appended to `settings_log`; each request reads them once into `ctx.settings`.
-No row means the setting's default applies (for signup, the `INVITE_ONLY` variable), and a stored value that is not exactly `"false"` is invite-only.
+No row means the setting's default applies (the matching Worker variable: `INVITE_ONLY`, `INVITES_PER_MEMBER`, `DEFAULT_PLACE`, `USE_CF_GEO`), and so does a bad stored value or a failed read; a stored signup value that is not exactly `"false"` is invite-only.
 A new setting is one more entry in `SETTING_DEFS` in `src/lib/settings.js`; the page renders from that list. Non-admins get 403.
 
 **Invites.** Admins make founders' invites on `/invites` with no limit. `/admin/invites` shows who invited whom and can pause a member's inviting
-or withdraw any invite. The seed's waiting invite (`/join?code=demo-invite-open-door-0001`) is a public demo code: it exists only where
+or withdraw any invite. A new invite's link is shown once with its expiry ("This link works once and expires on <date>"). The seed's waiting invite (`/join?code=demo-invite-open-door-0001`) is a public demo code: it exists only where
 `seed/demo.sql` was loaded, so do not load the demo seed on a database that should stay closed.
 
 ## Security notes (all covered by tests)
@@ -167,7 +168,7 @@ https://citadel.becomeindelible.com/tasks/26f87dfc-ac93-4c5d-8965-cf12b94e48d6).
 | Put the repo on GitHub (private) | whole history | git remote `origin`, this README |
 | Gather what exists into one inventory | SPEC.md, README, research/, qa/, Drive "Pocket Venues", preview, pocketvenues.com | `docs/inventory.md` |
 | Collect sample screens for the full app | research/shots, research/design-patterns.md | `research/shots-full-app/`, `research/full-app-screens.md` |
-| Admin settings page (invite-only / open) | src/routes (admin), migrations/ | `/admin/settings`, migration `0004_settings.sql`, `tests/settings.test.mjs` (built) |
+| Admin settings page (signup with confirm to open, invites per member, default place, visitor location, change history) | src/routes (admin), migrations/ | `/admin/settings`, migration `0004_settings.sql`, `tests/settings.test.mjs` (built) |
 | USPTO search for the name | research/product-research.md s6 | a page emailed to Mike |
 | Move photos to R2 (after Mike turns R2 on) | README "R2 photos" | R2 bucket, deploy config |
 | Write the full-app plan and file build cards | `docs/inventory.md`, `research/full-app-screens.md` | `docs/full-app-plan.md`, build cards |

@@ -4,8 +4,8 @@ import { nowIso } from "../lib/dates.js";
 import { inviteStatus, inviteOnly, pauseInviteTree } from "../lib/invites.js";
 import { r2On, movePhotosToR2 } from "../lib/photos.js";
 import { page, notFound, errorPage } from "../views/layout.js";
-import { SETTING_DEFS, settingValue, saveSetting, settingHistory } from "../lib/settings.js";
-import { csrfInput, icon, emptyState, pagination } from "../views/components.js";
+import { SETTING_DEFS, settingValue, saveSetting, settingHistory, settingDisplay } from "../lib/settings.js";
+import { csrfInput, icon, emptyState, pagination, textField, placeField, placeDatalist, errorSummary } from "../views/components.js";
 import { label, REPORT_REASONS } from "../lib/options.js";
 import { mutation, idParam, requireUser } from "./util.js";
 
@@ -285,37 +285,114 @@ const forbidden = (ctx) => errorPage(ctx, 403, "Admins only", "This page is for 
 
 const whoText = (r) => r.display_name || r.email || "a removed account";
 
-export async function adminSettings(ctx) {
-  requireUser(ctx);
-  if (!isAdmin(ctx)) return forbidden(ctx);
-  const cards = [];
-  for (const def of SETTING_DEFS) {
-    const current = settingValue(ctx.env, ctx.settings, def.key);
-    const history = await settingHistory(ctx.env, def.key, 10);
-    const last = history[0];
-    cards.push(html`<form class="card stack" method="post" action="/admin/settings">
-      ${csrfInput(ctx)}<input type="hidden" name="key" value="${def.key}">
-      <fieldset><legend class="h3">${def.label}</legend>
-        <p class="muted">${def.help}</p>
-        ${def.options.map((o) => html`<p><label><input type="radio" name="value" value="${o.value}"${o.value === current ? " checked" : ""}> <strong>${o.label}</strong> <span class="muted">${o.note}</span></label></p>`)}
-      </fieldset>
-      <p><button class="btn btn-primary" type="submit">Save</button></p>
-      <p class="muted small" data-setting-last>${last ? html`Last changed ${last.changed_at.slice(0, 16).replace("T", " ")} UTC by ${whoText(last)}.` : "Never changed here. The server default applies."}</p>
-      ${history.length > 1 ? html`<details><summary>Recent changes</summary><ul>${history.map((h) => html`<li>${h.changed_at.slice(0, 16).replace("T", " ")} UTC: ${def.options.find((o) => o.value === h.value)?.label || h.value}, by ${whoText(h)}</li>`)}</ul></details>` : ""}
-    </form>`);
+const stamp = (iso) => iso.slice(0, 16).replace("T", " ") + " UTC";
+
+/** Who changed what and when, under each setting. */
+function historyList(def, history) {
+  if (!history.length) return html`<p class="muted small" data-setting-last>Never changed here. The server default applies.</p>`;
+  return html`<div class="setting-history"><h3 class="small muted">Change history</h3>
+    <ul class="small muted" data-setting-history>${history.map((h) => html`<li>${stamp(h.changed_at)}: ${settingDisplay(def, h.value)}, by ${whoText(h)}</li>`)}</ul></div>`;
+}
+
+const SIGNUP_HELP = "Invite-only means a new account needs an invite from a member. Open means anyone with an email address can make an account. Existing members sign in the same way either way.";
+
+function signupSection(ctx, def, current, history) {
+  const isInviteOnly = current === "true";
+  return html`<section class="card stack" aria-labelledby="signup-h" data-setting="invite_only">
+    <h2 class="h3" id="signup-h">Signup</h2>
+    <p>Signup is now <span class="badge ${isInviteOnly ? "badge-live" : "badge-tour"}" data-signup-mode>${isInviteOnly ? "Invite-only" : "Open signup"}</span></p>
+    <p class="muted">${SIGNUP_HELP}</p>
+    ${isInviteOnly
+      ? html`<details class="disclosure"><summary>Let anyone make an account</summary>
+          <p>Anyone with an email address would be able to make an account. You confirm on the next page, so nothing changes yet.</p>
+          <p><a class="btn btn-ghost" href="/admin/settings/open-signup">Review and continue</a></p></details>`
+      : html`<form method="post" action="/admin/settings">${csrfInput(ctx)}<input type="hidden" name="key" value="invite_only"><input type="hidden" name="value" value="true">
+          <button class="btn btn-primary" type="submit">Switch back to invite-only</button></form>`}
+    ${historyList(def, history)}
+  </section>`;
+}
+
+function settingRow(ctx, def, current, history, { error, typed } = {}) {
+  let control;
+  if (def.type === "number") {
+    control = textField({ name: "value", label: def.fieldLabel, type: "number", value: typed ?? current, min: 0, max: 20, inputmode: "numeric", required: true, error, cls: "narrow-field" });
+  } else if (def.type === "place") {
+    control = placeField({ name: "value", label: def.fieldLabel, value: typed ?? current, required: true, error });
+  } else {
+    control = html`<fieldset><legend class="label">${def.label}</legend>${def.options.map((o) => html`<p><label><input type="radio" name="value" value="${o.value}"${o.value === current ? " checked" : ""}> <strong>${o.label}</strong></label></p>`)}</fieldset>`;
   }
+  return html`<form class="card stack" method="post" action="/admin/settings" novalidate data-setting="${def.key}">
+    ${csrfInput(ctx)}<input type="hidden" name="key" value="${def.key}">
+    <h2 class="h3">${def.label}</h2>
+    <p class="muted">${def.help}</p>
+    ${control}
+    <p><button class="btn btn-primary" type="submit">Save</button></p>
+    ${historyList(def, history)}
+  </form>`;
+}
+
+async function settingsView(ctx, { errors = {}, typed = {}, status = 200 } = {}) {
+  const histories = await Promise.all(SETTING_DEFS.map((d) => settingHistory(ctx.env, d.key, 10)));
+  const rows = SETTING_DEFS.map((def, i) => {
+    const current = settingValue(ctx.env, ctx.settings, def.key);
+    return def.type === "options" ? signupSection(ctx, def, current, histories[i]) : settingRow(ctx, def, current, histories[i], { error: errors[def.key], typed: typed[def.key] });
+  });
   const body = html`<section class="wrap narrow section">
     ${adminNav("Settings")}
     <h1 class="h1">Settings</h1>
-    ${cards}
+    ${errorSummary(errors)}
+    ${rows}
+    ${placeDatalist()}
   </section>`;
-  return page(ctx, { title: "Settings", body, noindex: true });
+  return page(ctx, { title: "Settings", body, noindex: true, status, scripts: ["/js/places.js"] });
+}
+
+export async function adminSettings(ctx) {
+  requireUser(ctx);
+  if (!isAdmin(ctx)) return forbidden(ctx);
+  return settingsView(ctx);
+}
+
+/** The page that says what opening signup changes. Opening only happens from this page's form (it carries confirm=1). */
+async function openSignupConfirm(ctx) {
+  const body = html`<section class="wrap narrow section">
+    ${adminNav("Open signup")}
+    <h1 class="h1">Let anyone make an account?</h1>
+    <div class="card stack">
+      <p>If you open signup, this changes:</p>
+      <ul class="list">
+        <li>Anyone with an email address can make an account. They do not need an invite.</li>
+        <li>Invites that already exist keep working.</li>
+        <li>You can switch back to invite-only at any time, and it takes effect on the next page anyone opens.</li>
+      </ul>
+      <form method="post" action="/admin/settings" class="stack">${csrfInput(ctx)}<input type="hidden" name="key" value="invite_only"><input type="hidden" name="value" value="false"><input type="hidden" name="confirm" value="1">
+        <p><button class="btn btn-primary" type="submit">Open signup</button> <a class="btn btn-ghost" href="/admin/settings">Keep invite-only</a></p></form>
+    </div>
+  </section>`;
+  return page(ctx, { title: "Open signup", body, noindex: true });
+}
+
+export async function adminOpenSignup(ctx) {
+  requireUser(ctx);
+  if (!isAdmin(ctx)) return forbidden(ctx);
+  if (settingValue(ctx.env, ctx.settings, "invite_only") === "false") return redirect("/admin/settings");
+  return openSignupConfirm(ctx);
 }
 
 export async function adminSettingsSave(ctx) {
   const form = await mutation(ctx);
   if (!isAdmin(ctx)) return forbidden(ctx);
-  const ok = await saveSetting(ctx.env, String(form.get("key") || ""), String(form.get("value") || ""), ctx.user.id);
-  if (!ok) return errorPage(ctx, 400, "We could not save that", "That choice is not one this setting offers. Go back and pick one of the options.");
+  const key = String(form.get("key") || "");
+  const value = String(form.get("value") ?? "");
+  const def = SETTING_DEFS.find((d) => d.key === key);
+  if (!def) return errorPage(ctx, 400, "We could not save that", "That setting does not exist. Go back to the settings page and try again.");
+  // Opening signup is never one click: without the confirm field the confirm page is shown and nothing is saved.
+  if (key === "invite_only" && value === "false" && String(form.get("confirm") || "") !== "1") return openSignupConfirm(ctx);
+  const res = await saveSetting(ctx.env, key, value, ctx.user.id);
+  if (!res.ok) {
+    // Typed controls (number, place) show the error beside the field; fixed choices cannot be mistyped, so a bad one is a plain 400.
+    if (def.type === "number" || def.type === "place") return settingsView(ctx, { errors: { [key]: res.error }, typed: { [key]: value.slice(0, 120) }, status: 422 });
+    return errorPage(ctx, 400, "We could not save that", "That choice is not one this setting offers. Go back and pick one of the options.");
+  }
   return redirect("/admin/settings?notice=saved");
 }

@@ -2,7 +2,7 @@ import { html } from "../lib/html.js";
 import { redirect } from "../lib/http.js";
 import { EMAIL_RE, rateLimit, defer } from "../lib/auth.js";
 import { sendEmail } from "../lib/email.js";
-import { nowIso } from "../lib/dates.js";
+import { nowIso, fmtDay } from "../lib/dates.js";
 import { Fields } from "../lib/validate.js";
 import { sha256Hex } from "../lib/http.js";
 import { inviteAllowance, inviteOnly, createInvite, hasProfile, NEEDS_PROFILE, INVITE_MAIL_PER_ADDRESS, INVITE_MAIL_WINDOW_SEC, inviteLink, invitesLeft, inviteStatus, INVITE_DAILY_LIMIT, INVITE_NOTE_MAX, INVITE_DAYS } from "../lib/invites.js";
@@ -15,6 +15,9 @@ const NO_LEFT = "You have used all your invites. Withdraw one that is waiting to
 const STATUS_LABEL = { waiting: "Waiting", expired: "Expired", withdrawn: "Withdrawn" };
 const statusBadge = (st, name) =>
   st === "joined" ? html`<span class="badge badge-live">Joined${name ? html` as ${name}` : ""}</span>` : st === "waiting" ? html`<span class="badge badge-tour">Waiting</span>` : html`<span class="badge badge-muted">${STATUS_LABEL[st]}</span>`;
+
+/** "Dec 25, 2026" from an ISO timestamp, in UTC like every date stored here. */
+const expiryText = (iso) => `${fmtDay(String(iso).slice(0, 10))}, ${String(iso).slice(0, 4)}`;
 
 export const INVITE_SUBJECT = "You're invited to Pocket Venues";
 
@@ -37,7 +40,7 @@ async function listFor(ctx) {
 }
 
 async function invitesView(ctx, { values = {}, errors = {}, status = 200, fresh = null } = {}) {
-  const [rows, left, profiled] = await Promise.all([listFor(ctx), invitesLeft(ctx.env, ctx.user), ctx.user.is_admin ? true : hasProfile(ctx.env, ctx.user.id)]);
+  const [rows, left, profiled] = await Promise.all([listFor(ctx), invitesLeft(ctx.env, ctx.user, ctx.settings), ctx.user.is_admin ? true : hasProfile(ctx.env, ctx.user.id)]);
   const paused = ctx.user.can_invite === 0;
   const form = !profiled
     ? html`<p class="notice-inline">${NEEDS_PROFILE} <a href="/dashboard">Go to your dashboard</a>.</p>`
@@ -56,12 +59,12 @@ async function invitesView(ctx, { values = {}, errors = {}, status = 200, fresh 
   const body = html`<section class="wrap narrow section">
     <h1 class="h1">Invite someone</h1>
     <p class="lead">Pocket Venues is invite-only for now. Invite a musician or someone with a room you would vouch for.</p>
-    <p class="muted" id="left">${left === null ? "As an admin you have no limit." : `${left} of ${inviteAllowance(ctx.env)} invites left.`}</p>
+    <p class="muted" id="left">${left === null ? "As an admin you have no limit." : `${left} of ${inviteAllowance(ctx.env, ctx.settings)} invites left.`}</p>
     ${fresh
       ? html`<div class="rail-card invite-fresh" role="status"><h2 class="h3">${icon("check")}Your invite is ready</h2>
           <p>${fresh.emailed ? html`We are emailing it to <strong>${fresh.email}</strong>. You can also send the link yourself. It is shown only this once.` : fresh.capped ? html`We did not email it, because <strong>${fresh.email}</strong> has already been sent several invites this week. Send this link to them yourself. It is shown only this once.` : "Send this link to them yourself. It is shown only this once."}</p>
           <p class="invite-link"><input class="input" type="text" name="invite_link" readonly value="${fresh.link}" aria-label="Invite link" data-invite-link></p>
-          <p><button class="btn btn-ghost" type="button" data-copy-invite hidden>Copy link</button></p></div>`
+          <p class="invite-copy"><button class="btn btn-ghost" type="button" data-copy-invite hidden>Copy link</button> <span class="muted small" data-invite-expiry>This link works once and expires on ${expiryText(fresh.expires)}</span></p></div>`
       : ""}
     <div class="rail-card">${form}</div>
     <h2 class="h3">Your invites</h2>
@@ -101,15 +104,16 @@ export async function inviteCreate(ctx) {
   if (!human.ok) return invitesView(ctx, { values, errors: { email: TURNSTILE_FAIL_MESSAGE }, status: 422 });
 
   // Out of invites is its own answer and does not use up the daily limit.
-  if ((await invitesLeft(ctx.env, ctx.user)) === 0) return invitesView(ctx, { values, errors: { email: NO_LEFT }, status: 422 });
+  if ((await invitesLeft(ctx.env, ctx.user, ctx.settings)) === 0) return invitesView(ctx, { values, errors: { email: NO_LEFT }, status: 422 });
   // Ten a day on top of the allowance. Admins seeding founders are not limited.
   if (!ctx.user.is_admin && !(await rateLimit(ctx.env, `invite:${ctx.user.id}`, INVITE_DAILY_LIMIT, 86400))) {
     return invitesView(ctx, { values, errors: { email: "That is a lot of invites for one day. Please try again tomorrow." }, status: 429 });
   }
-  const made = await createInvite(ctx.env, ctx.user, { email, note });
+  const made = await createInvite(ctx.env, ctx.user, { email, note, settings: ctx.settings });
   if (!made) return invitesView(ctx, { values, errors: { email: NO_LEFT }, status: 422 });
 
   const link = inviteLink(ctx.env, ctx.request, made.code);
+  const expires = made.expires_at;
   const demo = String(ctx.env.DEMO_MODE) === "true";
   let emailed = false;
   let capped = false;
@@ -123,7 +127,7 @@ export async function inviteCreate(ctx) {
     await defer(ctx.execCtx && typeof ctx.execCtx.waitUntil === "function" ? (p) => ctx.execCtx.waitUntil(p) : null, sendEmail(ctx.env, { kind: "invite", to: email, subject: INVITE_SUBJECT, text: mail.text, html: mail.html, logBody: false }));
     emailed = true;
   }
-  return invitesView(ctx, { fresh: { link, email, emailed, capped } });
+  return invitesView(ctx, { fresh: { link, email, emailed, capped, expires } });
 }
 
 export async function inviteWithdraw(ctx) {

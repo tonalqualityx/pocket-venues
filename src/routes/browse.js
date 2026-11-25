@@ -12,7 +12,7 @@ import { inviteOnly } from "../lib/invites.js";
 async function center(ctx) {
   const q = ctx.url.searchParams;
   const nearText = (q.get("near") || "").trim();
-  const def = await defaultPlace(ctx.env, ctx.request);
+  const def = await defaultPlace(ctx.env, ctx.request, ctx.settings);
   let place = null;
   let missed = false;
   if (nearText) {
@@ -232,7 +232,7 @@ function joinCta(ctx, href, text, cls) {
 }
 
 export async function homePage(ctx) {
-  const c = await defaultPlace(ctx.env, ctx.request);
+  const c = await defaultPlace(ctx.env, ctx.request, ctx.settings);
   const [venues, artists, stops] = await Promise.all([
     searchVenues(ctx.env, c, { radius: 100, page: 1, genres: [] }),
     searchArtists(ctx.env, c, { radius: 100, page: 1, genres: [] }),

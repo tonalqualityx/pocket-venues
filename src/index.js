@@ -102,6 +102,7 @@ add("POST", "/admin/users/:id/pause-tree", admin.adminPauseTree);
 add("GET", "/admin/photos", admin.adminPhotos);
 add("POST", "/admin/images/move-to-r2", admin.adminMoveToR2);
 add("GET", "/admin/settings", admin.adminSettings);
+add("GET", "/admin/settings/open-signup", admin.adminOpenSignup);
 add("POST", "/admin/settings", admin.adminSettingsSave);
 
 const STATIC = /^\/(css|js|fonts|img)\//;

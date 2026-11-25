@@ -294,7 +294,7 @@ def main():
             ("report", f"/report?type=artist&id=3", 200),
             ("own artist public view", f"/a/{a_main}", 200),
         ]
-        admin_pages = [("admin home", "/admin", 200), ("admin members", "/admin/members", 200), ("admin members suspended", "/admin/members?filter=suspended", 200), ("admin members search", "/admin/members?q=demo", 200), ("admin member", "/admin/members/1", 200), ("admin reports", "/admin/reports", 200), ("admin invites", "/admin/invites", 200), ("admin photos", "/admin/photos", 200), ("admin settings", "/admin/settings", 200)]
+        admin_pages = [("admin home", "/admin", 200), ("admin members", "/admin/members", 200), ("admin members suspended", "/admin/members?filter=suspended", 200), ("admin members search", "/admin/members?q=demo", 200), ("admin member", "/admin/members/1", 200), ("admin reports", "/admin/reports", 200), ("admin invites", "/admin/invites", 200), ("admin photos", "/admin/photos", 200), ("admin settings", "/admin/settings", 200), ("admin settings open signup", "/admin/settings/open-signup", 200)]
 
         for vp in VIEWPORTS:
             print(f"== viewport {vp}")
