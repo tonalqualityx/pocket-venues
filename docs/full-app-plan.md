@@ -29,7 +29,7 @@ Status: **built** (kept as is), **changes** (built, reworked in the phase named)
 | Invite-only signup; invited members invite others; 5 invites each | built | Mike, 2026-11-01: "Invite only to start. And what id like to do is invited users can also invite users"; Random Notes: "We could make the platform invite only to help foster built in trust?" |
 | Turnstile on sign-in and invites | built | Mike, 2026-11-01: "Can you set up turnstile and R2?" |
 | Stepped onboarding: role choice, then one question per screen per path, skippable photo, live preview at the end, safety guide step | new, phase 2 | SPEC section 3 (design-patterns section 3 "Onboarding" is binding; the prototype deviated to one form); Random Notes: safety resources ("bring 1 or 2 other people", "do not send money") |
-| Account page: name, email shown, notification settings, blocked people, sign out of other devices, delete my account | new, phase 1 | SPEC "Accounts" (one account owns every profile; the dashboard manages them) and "Contact" (Block); Discovery "Not Doing": "sell user data" (people control what we hold) |
+| Account page: change display name, email shown, notification settings, blocked people with Unblock | new, phase 1 | SPEC "Accounts" (display name set at first sign-in; the dashboard manages the account) and "Contact" (Block, which today has no way to see or undo) |
 
 ### Profiles
 
@@ -125,6 +125,7 @@ Each was raised somewhere. None is built in this project. The reason is stated s
 | Terms of service and privacy pages | product-research 4.4 | Need a lawyer (money). Needed before the app opens to the public, which is out of scope. The FAQ keeps its "directory, not a party to any event" line. |
 | Dark theme | design-patterns section 4 | It says "later, not at launch". |
 | Changing a member's email, making someone an admin from the screen | none | No source. Admin stays a database flag. |
+| Delete my account; sign out of other devices | none | No source in Mike's words, the Drive docs or SPEC. Both belong with the privacy page before the app opens to the public, which is out of scope. Profile delete and sign out already exist. |
 
 ## 5. Page list
 
@@ -148,7 +149,7 @@ New pages are marked **new**; reworked pages **changes**; the rest are built and
 - `/dashboard/artists/new`, `/:id/edit`, `/dashboard/venues/new`, `/:id/edit` (changes [2]: tabbed editor)
 - `/dashboard/tours/new`, `/:id/edit` (changes [2]: three steps)
 - `/invites` (changes [1]: states the 30-day expiry beside the copy button)
-- `/account` (**new** [1]); `/account/notifications` (**new** [1]); `/account/blocked` (**new** [1]); `/account/delete` (**new** [1])
+- `/account` (**new** [1]); `/account/notifications` (**new** [1]); `/account/blocked` (**new** [1])
 - `/saved` (**new** [2])
 
 **Admin**
@@ -191,7 +192,7 @@ Sample screens are in `research/shots-full-app/<stem>-desktop.png` and `-mobile.
 - **Follows** `ghost-notifications-staff` (toggle plus a sentence). Rejects `calcom-notification-preferences` (an event by channel grid): there is one channel, email, so a grid adds nothing.
 
 ### 6.7 Account [phase 1]
-- **Decision.** A flat list of rows, each opening one screen: Name, Email (shown greyed with "Write to us to change it"), Notifications, Blocked people (with Unblock), Sign out of other devices, Delete my account. Delete is its own page that says what goes and what stays, and asks the member to type DELETE.
+- **Decision.** A flat list of rows, each opening one screen: Name, Email (shown greyed with "Write to us to change it"), Notifications, Blocked people (with Unblock), Sign out. Deleting the account is not planned (section 4).
 - **Follows** `mighty-personal-settings` (a settings hub list), `wordpress-playground-profile-edit` (a locked field clearly greyed). Avoids `wordpress-profile-edit` (one long page).
 
 ### 6.8 Invites [phase 1, small]
@@ -218,7 +219,7 @@ Sample screens are in `research/shots-full-app/<stem>-desktop.png` and `-mobile.
 - **Follows** `hipcamp-listing` (sticky bottom action bar), `meetup-app-profile-view` (one big contact button), `hipcamp-app-profile-view` (small facts under the name).
 
 ### 6.13 Tour editor [phase 2]
-- **Decision.** Three steps: the route (add stops as town chips in order), dates for each stop (a calendar where a range shows as one pill and a Done button that says "Set Nov 14 to 16"), then what you need and the ask. The tour page keeps its route.
+- **Decision.** Three steps: the route (add stops as town chips in order), dates for each stop (a calendar where a range shows as one pill and a Done button that says "Set Nov 14 to 16"), then what you need and the ask. The public tour page stays as built (6.22).
 - **Follows** design-patterns section 3 "Passing through post" (binding), `hipcamp-app-availability-calendar` (range as one pill, a confirm button that states the result). Avoids `airbnb-app-availability-host-calendar` (prices in cells).
 
 ### 6.14 Saved [phase 2]
@@ -253,8 +254,25 @@ Sample screens are in `research/shots-full-app/<stem>-desktop.png` and `-mobile.
 - **Decision.** `/admin/log`: every admin action (setting changed, profile hidden, sender hidden, member suspended or restored, inviting paused, report dismissed) with who, when, what and the note. Read only.
 - **Follows** the settings history built on 2026-11-25 (same rows, one list).
 
-### 6.22 Public pages kept as built
-Home, `/about`, `/safety`, `/faq`, sign-in, verify, join, 404 and the preview page stay as built (design-patterns sections 2 to 4). Phase 2's empty-state pass and phase 3's final design review touch them only for consistency.
+### 6.22 Screens kept as built
+These keep their current layout. Each follows its own preview screen (`qa/shots/<name>-1440.png` and `-390.png`, written by the smoke run, gitignored) and the research sample it was built from. Phase 2's empty-state pass and phase 3's final design review touch them only for consistency.
+
+| Screen | Preview screen | Sample it follows | Decision |
+|---|---|---|---|
+| `/` home | `home` | `hipcamp-home` (Destination and Roadtrip tab, built as the three-way search), `groupmuse-home` | Keep. |
+| `/t/:id` tour page | `tour` | `songkick-artist` (dates listed in order), `dice-event` (the date on its own line in one color) | Keep the route list and "The ask". Phase 2's tour editor changes only how a tour is made. |
+| `/dashboard/alerts` | `demo-alerts` | design-patterns section 3 "Passing through" (rows by week, Interested and Not this time) | Keep, plus the set-up card in 6.5. |
+| `/welcome` | `welcome` | `calcom-onboarding-plan` | Reworked in 6.10. |
+| `/about` | `about` | `concertsinyourhome-houseconcerts` (plain "what is a house concert" facts) | Keep. |
+| `/safety` | `safety` | `groupmuse-host`, `hipcamp-host` (reassurance in plain lists) | Keep. |
+| `/faq` | `faq` | `hipcamp-host` (FAQ accordion) | Keep. |
+| `/signin`, `/auth/verify` | `signin`, `signin-sent`, `verify` | `mighty-onboarding-signup-c` (the plain card as the floor), `calcom-signup-page` (one primary button) | Keep: email only, no passwords, no social logins. |
+| `/join?code=` | `join-valid`, `join-invalid` | `calcom-signup-page` | Keep. |
+| 404 | `not-found` | design-patterns section 3 "Empty states" | Keep. |
+| 401 preview page | none (outside the smoke run) | the 404 screen | Keep: one line, no navigation. |
+| `/invites` | `demo-invites` | `calcom-admin-invite-member` | Keep, plus the expiry line in 6.8. |
+| `/admin/invites` | `admin-invites` | `mighty-admin-invite-requests` (status per row), `calcom-admin-invite-member` | Keep; it joins the admin home (6.16) and its member actions also appear on the member page (6.18). |
+| `/admin/photos` | `admin-photos` | `calcom-admin-team-settings` (a titled row, one sentence, one control) | Keep: the counts and "Move the next 20 to R2"; it joins the admin home. |
 
 ## 7. Admin section and its settings
 
@@ -285,7 +303,6 @@ New migrations, one per card that needs one. Each takes the next free number (fr
 | `NNNN_notifications.sql` | Email notices (1) | `users.email_hellos` (1), `users.email_accepts` (1), `users.email_digest` (1); `email_log` already has `kind` and `mode`, so the new kinds `hello` and `accepted` need no column |
 | `NNNN_last_seen.sql` | Admin home and members (1) | `users.last_seen_at`, set at most once an hour per member |
 | `NNNN_suspend.sql` | Suspend (1) | `users.suspended_at`, `users.suspended_reason`, `users.suspended_by`; table `admin_log` (id, admin_user_id, action, target_type, target_id, note, created_at) |
-| `NNNN_account_delete.sql` | Account page (1) | `users.deleted_at`. Delete is a scrub, not a row delete: the email becomes `deleted-<id>@invalid`, the name is cleared, sessions and photos are deleted, profiles go through the existing profile delete (which closes hellos and keeps the rows), and hello and report rows stay, because `hellos.from_user_id` cascades on a real user delete and SPEC says hellos are never deleted |
 | `NNNN_saves.sql` | Saved (2) | table `saves` (user_id, target_type, target_id, created_at; primary key on all three but the date) |
 | `NNNN_onboarding.sql` | Onboarding (2) | `users.onboarded_at`; draft profiles use the existing `status` with a new value `draft`, shown only to the owner |
 | `NNNN_medium.sql` | Medium (3) | `artists.medium` TEXT NOT NULL DEFAULT 'music' (music, comedy, theatre, spoken_word, other) |
@@ -316,7 +333,7 @@ Dates are targets for a lower-priority side project; the two-week Dox check read
 | 1.7 | Pocket Venues: suspend and restore a member, with an admin action log | standard | 1.6 |
 | 1.8 | Pocket Venues: admin settings screen and three more settings | reasoning | 1.6 |
 | 1.9 | Pocket Venues: admin reports queue and email log | reasoning | 1.7 |
-| 1.10 | Pocket Venues: account page, blocked people and delete my account | standard | 1.5 |
+| 1.10 | Pocket Venues: account page and blocked people | reasoning | 1.5 |
 | P2 | Plan and file Pocket Venues phase 2 build cards | standard | 1.1 to 1.10 |
 | P3 | Plan and file Pocket Venues phase 3 build cards | standard | P2, then the phase 2 cards |
 
@@ -351,7 +368,7 @@ Filled in when the cards were filed (2026-11-25). Each card carries what, why, d
 | 1.7 | [Suspend and restore a member, with an admin action log](https://citadel.becomeindelible.com/tasks/2b3ca6d5-7db4-4ec4-9ce6-6b4835280851) | Dec 16 |
 | 1.8 | [Admin settings screen and three more settings](https://citadel.becomeindelible.com/tasks/af32b5f5-9fe2-48b5-a993-7477fa344675) | Dec 14 |
 | 1.9 | [Admin reports queue and email log](https://citadel.becomeindelible.com/tasks/1bfb1b5a-14b4-43c3-94a0-1bd9ef473579) | Dec 18 |
-| 1.10 | [Account page, blocked people and delete my account](https://citadel.becomeindelible.com/tasks/03154cce-5262-41b4-9458-e41403eebda6) | Dec 21 |
+| 1.10 | [Account page and blocked people](https://citadel.becomeindelible.com/tasks/03154cce-5262-41b4-9458-e41403eebda6) | Dec 21 |
 | P2 | [Plan and file Pocket Venues phase 2 build cards](https://citadel.becomeindelible.com/tasks/340071da-55ff-44de-b21b-733e004753de) | Jan 4, 2027 |
 | P3 | [Plan and file Pocket Venues phase 3 build cards](https://citadel.becomeindelible.com/tasks/e33588e7-952a-4b9c-b407-aec0e6e93f0a) | Feb 8, 2027 |
 
