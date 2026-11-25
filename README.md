@@ -149,3 +149,20 @@ for a visible profile or to its owner. Caps: 5 artist and 5 venue profiles per p
 Everything is fictional and marked with a "Demo profile" badge: 30 artists, 20 venues, 4 tours (3 by other artists that raise alerts
 for the demo venues, 1 by the demo user's own artist), 62 seeded alerts, 5 hellos (two pending for the demo user, one accepted so
 the contact reveal shows, one sent pending, one sent and declined). Private addresses are obvious placeholders. Regenerate with `node scripts/demo-seed.mjs`.
+
+## Citadel project and task map
+
+Project: https://citadel.becomeindelible.com/projects/d221967e-ad2e-4e0c-a72b-4679c6d16bf6 (plan on card
+https://citadel.becomeindelible.com/tasks/26f87dfc-ac93-4c5d-8965-cf12b94e48d6). Set up by Dox on 2026-11-25.
+
+| Task | Reads | Writes |
+|---|---|---|
+| Put the repo on GitHub (private) | whole history | git remote `origin`, this README |
+| Gather what exists into one inventory | SPEC.md, README, research/, qa/, Drive "Pocket Venues", preview, pocketvenues.com | `docs/inventory.md` |
+| Collect sample screens for the full app | research/shots, research/design-patterns.md | `research/shots-full-app/`, `research/full-app-screens.md` |
+| Admin settings page (invite-only / open) | src/routes (admin), migrations/ | `/admin/settings`, new migration, tests |
+| USPTO search for the name | research/product-research.md s6 | a page emailed to Mike |
+| Move photos to R2 (after Mike turns R2 on) | README "R2 photos" | R2 bucket, deploy config |
+| Write the full-app plan and file build cards | `docs/inventory.md`, `research/full-app-screens.md` | `docs/full-app-plan.md`, build cards |
+| Email Mike the plan as a page | `docs/full-app-plan.md` | a page emailed to Mike |
+| Full app delivered on the private preview | `docs/full-app-plan.md` | the app |
