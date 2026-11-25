@@ -594,3 +594,33 @@ select.sp-input { cursor: pointer; }
 .table th, .table td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .table thead th { font-size: 14px; color: var(--ink-2); font-weight: 600; }
 .table tbody th { font-weight: 600; overflow-wrap: anywhere; }
+
+/* ---------- round 4: admin home and members ---------- */
+.admin-nav p { align-items: center; }
+.admin-here { font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
+.icon.flip { transform: scaleX(-1); }
+.admin-list { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
+.admin-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; color: var(--ink); text-decoration: none; }
+.admin-row:hover { background: var(--sand); color: var(--ink); }
+.admin-row-name { font-weight: 600; font-size: 18px; margin-right: auto; }
+.admin-row-count { color: var(--ink-2); }
+.member-search { margin: 16px 0 12px; max-width: 520px; }
+.member-search-row { display: flex; gap: 8px; }
+.member-search-row .input { flex: 1; min-width: 0; }
+.member-chips { margin: 4px 0 12px; list-style: none; padding: 0; }
+.chip-link { min-height: 44px; text-decoration: none; }
+.chip-link:hover { background: var(--line); color: var(--ink); }
+.chip-link[aria-current="true"] { background: var(--pine); color: var(--paper); }
+.member-table .col-chev { display: none; }
+.member-link { font-weight: 600; }
+.facts { display: grid; gap: 4px 24px; margin: 12px 0 24px; }
+.facts div { display: flex; gap: 12px; flex-wrap: wrap; }
+.facts dt { min-width: 96px; color: var(--ink-2); font-weight: 600; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .member-table .col-extra { display: none; }
+  .member-table .col-chev { display: table-cell; width: 32px; text-align: right; color: var(--ink-2); }
+  .member-table tbody tr { position: relative; }
+  .member-table .member-link::after { content: ""; position: absolute; inset: 0; }
+}

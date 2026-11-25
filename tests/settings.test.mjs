@@ -158,12 +158,12 @@ test("a POST with no CSRF token, a wrong one, or a wrong Origin is refused and c
   assert.equal(open(), 0);
 });
 
-test("the settings page is linked from the other admin pages, which still work", async () => {
+test("every admin page links back to the admin home, and they still work", async () => {
   const admin = await adminUser();
-  for (const path of ["/admin/reports", "/admin/invites", "/admin/photos", "/admin/settings"]) {
+  for (const path of ["/admin/reports", "/admin/invites", "/admin/photos", "/admin/settings", "/admin/members"]) {
     const r = await admin.get(path);
     assert.equal(r.status, 200, path);
-    assert.match(r.text, /href="\/admin\/settings"/, `${path} links to Settings`);
+    assert.match(r.text, /class="btn btn-ghost" href="\/admin"/, `${path} links back to the admin home`);
   }
   const page = (await admin.get("/admin/settings")).text;
   assert.ok(csrfOf(page), "the form carries a CSRF token");

@@ -2,7 +2,7 @@
  * Pocket Venues: one Worker. Server-rendered HTML, D1, send_email, and a daily cron.
  * The Worker routes every request (run_worker_first); /css /js /fonts /img go to ASSETS.
  */
-import { loadSession } from "./lib/auth.js";
+import { loadSession, touchLastSeen } from "./lib/auth.js";
 import { loadSettings } from "./lib/settings.js";
 import { secure, redirect } from "./lib/http.js";
 import { runDigest } from "./lib/alerts.js";
@@ -88,6 +88,9 @@ add("GET", "/about", pages.aboutPage);
 add("GET", "/safety", pages.safetyPage);
 add("GET", "/faq", pages.faqPage);
 add("GET", "/robots.txt", pages.robots);
+add("GET", "/admin", admin.adminHome);
+add("GET", "/admin/members", admin.adminMembers);
+add("GET", "/admin/members/:id", admin.adminMember);
 add("GET", "/admin/reports", pages.adminReports);
 add("POST", "/admin/reports/:id/hide", pages.adminHide);
 add("POST", "/admin/reports/:id/hide-sender", pages.adminHideSender);
@@ -122,6 +125,8 @@ async function handle(request, env, execCtx) {
   const ctx = { request, env, execCtx, url, method: request.method, user: session?.user || null, session: session?.session || null, params: {} };
   // One cheap read per page request: admin settings (signup mode) take effect on the next request, no deploy.
   ctx.settings = await loadSettings(env);
+  // A signed-in member's last seen time, written at most once an hour and after the response when the platform allows.
+  if (ctx.user) await touchLastSeen(env, ctx.user, typeof execCtx?.waitUntil === "function" ? (p) => execCtx.waitUntil(p) : null);
 
   let matched = null;
   let pathExists = false;

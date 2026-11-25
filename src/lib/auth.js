@@ -20,12 +20,22 @@ export async function loadSession(env, request) {
   if (!tok || tok.length < 20 || tok.length > 128) return null;
   const hash = await sha256Hex(tok);
   const row = await env.DB.prepare(
-    `SELECT s.id AS session_id, s.csrf, s.expires_at, u.id, u.email, u.display_name, u.role_pref, u.is_admin, u.can_invite, u.adult_confirmed_at, u.verified_at, u.created_at
+    `SELECT s.id AS session_id, s.csrf, s.expires_at, u.id, u.email, u.display_name, u.role_pref, u.is_admin, u.can_invite, u.adult_confirmed_at, u.verified_at, u.created_at, u.last_seen_at
      FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`
   ).bind(hash).first();
   if (!row || row.expires_at < nowIso()) return null;
   const { session_id, csrf, expires_at, ...user } = row;
   return { user, session: { id: session_id, csrf, expires_at } };
+}
+
+const SEEN_EVERY_MIN = 60;
+/** Written at most once an hour: the session row already carries last_seen_at, so a recent one costs no query at all,
+ *  and the UPDATE itself only changes a row whose value is empty or an hour old (two tabs racing still write once). */
+export async function touchLastSeen(env, user, waitUntil = null) {
+  const now = nowIso();
+  const cutoff = addMinutes(now, -SEEN_EVERY_MIN);
+  if (user.last_seen_at && user.last_seen_at >= cutoff) return;
+  await defer(waitUntil, env.DB.prepare(`UPDATE users SET last_seen_at = ? WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)`).bind(now, user.id, cutoff).run());
 }
 
 export async function startSession(env, userId) {

@@ -32,14 +32,14 @@ The preview-gate tests (`tests/gate.test.mjs`) start their own second `wrangler 
 `PREVIEW_KEY` set and a separate, migrations-only database in `.wrangler/state-gate`, and stop it when the suite ends.
 
 Sign in as `demo@pocketvenues.com` (owns 2 artist and 2 venue profiles, has alerts and hellos) or
-`admin@pocketvenues.com` (sees `/admin/reports`, `/admin/invites`, `/admin/photos`, `/admin/settings`). Strangers need an invite: the admin makes one on `/invites`,
+`admin@pocketvenues.com` (sees `/admin`, `/admin/members`, `/admin/reports`, `/admin/invites`, `/admin/photos`, `/admin/settings`). Strangers need an invite: the admin makes one on `/invites`,
 or open `/join?code=demo-invite-open-door-0001` from the seed. With `DEMO_MODE=true` the sign-in link is shown on screen and no email is sent.
 
 ## Layout
 
 ```
 wrangler.jsonc          Worker, ASSETS (run_worker_first), D1 DB, send_email EMAIL, cron 13:00 UTC, vars
-migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column), 0004_settings.sql (admin settings and their change log)
+migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column), 0004_settings.sql (admin settings and their change log), 0005_last_seen.sql (users.last_seen_at for the admin members list)
 src/index.js            router, fetch + scheduled handlers
 src/lib/                html (the one escaping helper), auth, gate (preview wall), body (streamed size limit), images (metadata stripping),
                         cleanup, geo, validate, embeds, art, alerts, queries, email, dates, invites, turnstile, photos (R2)
@@ -66,7 +66,7 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 6. **Launch on a fresh database, never the preview one.** The preview D1 holds the demo seed, including the public demo invite code
    (`demo-invite-open-door-0001`) and its demo accounts. Create a new D1, apply the migrations there, and point `wrangler.jsonc` at it. Never run
    `demo-seed` or `scripts/remote-reset-demo.sh` against it. (As a backstop, invites from demo accounts are refused unless `DEMO_MODE` is `"true"`.)
-7. **Round 2 switches** (details below): apply migrations `0003_invites.sql` and `0004_settings.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
+7. **Round 2 switches** (details below): apply migrations `0003_invites.sql`, `0004_settings.sql` and `0005_last_seen.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
 
 ### Round 2 config
 

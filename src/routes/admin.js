@@ -5,14 +5,174 @@ import { inviteStatus, inviteOnly, pauseInviteTree } from "../lib/invites.js";
 import { r2On, movePhotosToR2 } from "../lib/photos.js";
 import { page, notFound, errorPage } from "../views/layout.js";
 import { SETTING_DEFS, settingValue, saveSetting, settingHistory } from "../lib/settings.js";
-import { csrfInput } from "../views/components.js";
+import { csrfInput, icon, emptyState, pagination } from "../views/components.js";
+import { label, REPORT_REASONS } from "../lib/options.js";
 import { mutation, idParam, requireUser } from "./util.js";
 
 const isAdmin = (ctx) => !!(ctx.user && ctx.user.is_admin);
 
-export function adminNav(cur) {
-  const link = (href, text) => html`<a class="btn ${cur === href ? "btn-primary" : "btn-ghost"}" href="${href}"${cur === href ? html` aria-current="page"` : ""}>${text}</a>`;
-  return html`<nav class="admin-nav" aria-label="Admin"><p>${link("/admin/reports", "Reports")} ${link("/admin/invites", "Invites")} ${link("/admin/photos", "Photos")} ${link("/admin/settings", "Settings")}</p></nav>`;
+/** Every admin page opens with a way back to the admin home and the title of the page you are on. */
+export function adminNav(title) {
+  return html`<nav class="admin-nav" aria-label="Admin"><p><a class="btn btn-ghost" href="/admin">${icon("arrow", "flip")}Admin home</a> <span class="admin-here">${title}</span></p></nav>`;
+}
+
+/** A return target after an admin action: only a plain /admin path on this site, never a query, a host or a dot segment. */
+export function adminReturn(v) {
+  const s = String(v || "");
+  return /^\/admin(\/[A-Za-z0-9_\-\/]*)?$/.test(s) && !s.includes("//") ? s : null;
+}
+
+
+// ---- admin home: one row per admin page, with a count ----
+export async function adminHome(ctx) {
+  if (!isAdmin(ctx)) return notFound(ctx);
+  const c = await ctx.env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM users) AS members,
+            (SELECT COUNT(*) FROM reports WHERE resolved_at IS NULL) AS reports,
+            (SELECT COUNT(*) FROM invites WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > ?) AS invites,
+            (SELECT COUNT(*) FROM images WHERE storage = 'd1') AS photos`
+  ).bind(nowIso()).first();
+  const rows = [
+    ["/admin/members", "Members", `${c.members} in total`],
+    ["/admin/reports", "Reports", `${c.reports} open`],
+    ["/admin/invites", "Invites", `${c.invites} waiting`],
+    ["/admin/photos", "Photos", `${c.photos} in the database`],
+    ["/admin/settings", "Settings", `${SETTING_DEFS.length} ${SETTING_DEFS.length === 1 ? "setting" : "settings"}, signup ${inviteOnly(ctx.env, ctx.settings) ? "invite-only" : "open"}`],
+  ];
+  const body = html`<section class="wrap narrow section">
+    <h1 class="h1">Admin</h1>
+    <ul class="admin-list">${rows.map(([href, name, count]) => html`<li><a class="admin-row" href="${href}"><span class="admin-row-name">${name}</span><span class="admin-row-count">${count}</span>${icon("arrow")}</a></li>`)}</ul>
+  </section>`;
+  return page(ctx, { title: "Admin", body, noindex: true });
+}
+
+// ---- members: search, filter chips, one row each ----
+// Suspension arrives with card 1.7 (users.suspended_at). Until then nobody is suspended, so the chip filters to nothing. 1.7 only changes this condition.
+export const SUSPENDED_SQL = "0";
+const MEMBERS_PER_PAGE = 50;
+const FILTERS = { all: ["All", "1"], suspended: ["Suspended", SUSPENDED_SQL], admins: ["Admins", "u.is_admin = 1"] };
+const likeOf = (q) => "%" + q.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
+const statusOf = (u) => (u.is_admin ? "Admin" : u.can_invite ? "Active" : "Inviting paused");
+const day = (iso) => (iso ? iso.slice(0, 10) : "");
+
+export async function adminMembers(ctx) {
+  if (!isAdmin(ctx)) return notFound(ctx);
+  const q = String(ctx.url.searchParams.get("q") || "").trim().slice(0, 100);
+  const fkey = Object.hasOwn(FILTERS, ctx.url.searchParams.get("filter")) ? ctx.url.searchParams.get("filter") : "all";
+  const where = [FILTERS[fkey][1]];
+  const binds = [];
+  if (q) {
+    where.push(`(u.display_name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\')`);
+    binds.push(likeOf(q), likeOf(q));
+  }
+  const cond = where.join(" AND ");
+  const total = (await ctx.env.DB.prepare(`SELECT COUNT(*) AS n FROM users u WHERE ${cond}`).bind(...binds).first())?.n || 0;
+  const pages = Math.max(1, Math.ceil(total / MEMBERS_PER_PAGE));
+  const cur = Math.min(Math.max(1, parseInt(ctx.url.searchParams.get("page"), 10) || 1), pages);
+  const rows = (
+    await ctx.env.DB.prepare(
+      `SELECT u.id, u.email, u.display_name, u.created_at, u.last_seen_at, u.is_admin, u.can_invite,
+         (SELECT COUNT(*) FROM artists WHERE user_id = u.id) + (SELECT COUNT(*) FROM venues WHERE user_id = u.id) AS profiles,
+         b.display_name AS by_name, b.email AS by_email
+       FROM users u LEFT JOIN users b ON b.id = u.invited_by WHERE ${cond} ORDER BY u.id LIMIT ? OFFSET ?`
+    ).bind(...binds, MEMBERS_PER_PAGE, (cur - 1) * MEMBERS_PER_PAGE).all()
+  ).results;
+  const base = new URLSearchParams();
+  if (q) base.set("q", q);
+  if (fkey !== "all") base.set("filter", fkey);
+  const chipHref = (k) => {
+    const u = new URLSearchParams();
+    if (q) u.set("q", q);
+    if (k !== "all") u.set("filter", k);
+    return "/admin/members" + (u.size ? "?" + u : "");
+  };
+  const body = html`<section class="wrap section">
+    ${adminNav("Members")}
+    <h1 class="h1">Members</h1>
+    <form class="member-search" method="get" action="/admin/members" role="search">
+      <label class="label" for="member-q">Search by name or email</label>
+      <div class="member-search-row"><input class="input" id="member-q" name="q" type="search" value="${q}" maxlength="100" autocomplete="off">
+        ${fkey !== "all" ? html`<input type="hidden" name="filter" value="${fkey}">` : ""}
+        <button class="btn btn-primary" type="submit">Search</button></div>
+    </form>
+    <nav aria-label="Filter members"><ul class="chips member-chips">${Object.entries(FILTERS).map(([k, [name]]) => html`<li><a class="chip chip-plain chip-link" href="${chipHref(k)}"${k === fkey ? html` aria-current="true"` : ""}>${name}</a></li>`)}</ul></nav>
+    <p class="muted" role="status">${total} ${total === 1 ? "member" : "members"}${q ? html` matching ${q}` : ""}.</p>
+    ${rows.length
+      ? html`<div class="table-wrap"><table class="table member-table">
+        <caption class="sr">Members</caption>
+        <thead><tr><th scope="col">Name</th><th scope="col" class="col-extra">Email</th><th scope="col" class="col-extra">Joined</th><th scope="col" class="col-extra">Last seen</th><th scope="col" class="col-extra">Profiles</th><th scope="col" class="col-extra">Invited by</th><th scope="col">Status</th><th scope="col" class="col-chev"><span class="sr">Open</span></th></tr></thead>
+        <tbody>${rows.map((u) => html`<tr>
+          <th scope="row"><a class="member-link" href="/admin/members/${u.id}">${u.display_name || u.email}</a></th>
+          <td class="col-extra">${u.email}</td>
+          <td class="col-extra">${day(u.created_at)}</td>
+          <td class="col-extra">${day(u.last_seen_at) || "Not yet"}</td>
+          <td class="col-extra">${u.profiles}</td>
+          <td class="col-extra">${u.by_name || u.by_email || "Founder"}</td>
+          <td>${statusOf(u)}</td>
+          <td class="col-chev">${icon("arrow")}</td>
+        </tr>`)}</tbody>
+      </table></div>${pagination(base, cur, pages)}`
+      : emptyState({
+          title: fkey === "suspended" && !q ? "Nobody is suspended" : "No members found",
+          text: fkey === "suspended" && !q ? "Suspending a member is not available yet, so this list stays empty for now." : "Try a different name or email, or pick All.",
+        })}
+  </section>`;
+  return page(ctx, { title: "Members", body, noindex: true });
+}
+
+// ---- one member ----
+export async function adminMember(ctx) {
+  if (!isAdmin(ctx)) return notFound(ctx);
+  const id = idParam(ctx.params.id);
+  if (!id) return notFound(ctx);
+  const db = ctx.env.DB;
+  const u = await db.prepare(
+    `SELECT u.id, u.email, u.display_name, u.role_pref, u.is_admin, u.can_invite, u.created_at, u.last_seen_at, u.invited_by, b.display_name AS by_name, b.email AS by_email
+     FROM users u LEFT JOIN users b ON b.id = u.invited_by WHERE u.id = ?`
+  ).bind(id).first();
+  if (!u) return notFound(ctx);
+  const [invitees, artists, venues, filedBy, against] = await Promise.all([
+    db.prepare(`SELECT id, email, display_name FROM users WHERE invited_by = ? ORDER BY id LIMIT 100`).bind(id).all(),
+    db.prepare(`SELECT id, name, slug, status, admin_hidden FROM artists WHERE user_id = ? ORDER BY id`).bind(id).all(),
+    db.prepare(`SELECT id, name, slug, status, admin_hidden FROM venues WHERE user_id = ? ORDER BY id`).bind(id).all(),
+    db.prepare(`SELECT id, target_type, reason, created_at, resolved_at FROM reports WHERE reporter_user_id = ? ORDER BY id DESC LIMIT 50`).bind(id).all(),
+    db.prepare(
+      `SELECT r.id, r.target_type, r.reason, r.created_at, r.resolved_at, u.email AS reporter_email FROM reports r JOIN users u ON u.id = r.reporter_user_id
+       WHERE (r.target_type = 'artist' AND r.target_id IN (SELECT id FROM artists WHERE user_id = ?1))
+          OR (r.target_type = 'venue' AND r.target_id IN (SELECT id FROM venues WHERE user_id = ?1))
+          OR (r.target_type = 'tour' AND r.target_id IN (SELECT t.id FROM tours t JOIN artists a ON a.id = t.artist_id WHERE a.user_id = ?1))
+       ORDER BY r.id DESC LIMIT 50`
+    ).bind(id).all(),
+  ]);
+  const name = u.display_name || u.email;
+  const who = (x) => x.display_name || x.email;
+  const profile = (kind, p) => html`<li><a href="/${kind === "artist" ? "a" : "v"}/${p.slug}">${p.name}</a> <span class="muted small">${kind === "artist" ? "Artist" : "Venue"}${p.status === "hidden" ? ", hidden by the owner" : ""}${p.admin_hidden ? ", hidden by an admin" : ""}</span></li>`;
+  const report = (x, extra) => html`<li>${x.target_type} report, ${label(REPORT_REASONS, x.reason)}${extra} <span class="muted small">${day(x.created_at)}, ${x.resolved_at ? "resolved" : "open"}</span></li>`;
+  const act = (path, text, extra = "") => html`<form class="inline" method="post" action="/admin/users/${u.id}/${path}">${csrfInput(ctx)}<input type="hidden" name="return" value="/admin/members/${u.id}">${extra}<button class="btn btn-ghost" type="submit">${text}</button></form>`;
+  const body = html`<section class="wrap narrow section">
+    ${adminNav(name)}
+    <h1 class="h1">${name}</h1>
+    <dl class="facts">
+      <div><dt>Email</dt><dd>${u.email}</dd></div>
+      <div><dt>Status</dt><dd>${statusOf(u)}</dd></div>
+      <div><dt>Joined</dt><dd>${day(u.created_at)}</dd></div>
+      <div><dt>Last seen</dt><dd>${day(u.last_seen_at) || "Not yet"}</dd></div>
+      <div><dt>Invited by</dt><dd>${u.invited_by ? html`<a href="/admin/members/${u.invited_by}">${u.by_name || u.by_email || "a removed account"}</a>` : "Founder"}</dd></div>
+    </dl>
+    <h2 class="h3">Inviting</h2>
+    <p class="actions">${act("can-invite", u.can_invite ? "Pause inviting" : "Allow inviting", html`<input type="hidden" name="value" value="${u.can_invite ? "0" : "1"}">`)}
+      ${u.is_admin ? "" : act("pause-tree", "Pause inviting for this member and everyone they invited")}</p>
+    <h2 class="h3">Invited</h2>
+    ${invitees.results.length ? html`<ul>${invitees.results.map((x) => html`<li><a href="/admin/members/${x.id}">${who(x)}</a></li>`)}</ul>` : html`<p class="muted">Nobody yet.</p>`}
+    <h2 class="h3">Profiles</h2>
+    ${artists.results.length + venues.results.length ? html`<ul>${artists.results.map((p) => profile("artist", p))}${venues.results.map((p) => profile("venue", p))}</ul>` : html`<p class="muted">No profiles yet.</p>`}
+    <h2 class="h3">Reports against their profiles and tours</h2>
+    ${against.results.length ? html`<ul>${against.results.map((x) => report(x, html` from ${x.reporter_email}`))}</ul>` : html`<p class="muted">None.</p>`}
+    <h2 class="h3">Reports they filed</h2>
+    ${filedBy.results.length ? html`<ul>${filedBy.results.map((x) => report(x, ""))}</ul>` : html`<p class="muted">None.</p>`}
+    <p><a href="/admin/reports">Open the reports page</a> to act on a report.</p>
+  </section>`;
+  return page(ctx, { title: name, body, noindex: true });
 }
 
 // ---- invites: who invited whom, pause a member's inviting, withdraw any invite ----
@@ -31,7 +191,7 @@ export async function adminInvites(ctx) {
     ).all(),
   ]);
   const body = html`<section class="wrap section">
-    ${adminNav("/admin/invites")}
+    ${adminNav("Invites")}
     <h1 class="h1">Invites</h1>
     <p class="muted">${inviteOnly(ctx.env, ctx.settings) ? "Signup is invite-only." : "Invite-only is off, so signup is open."} Admins can make invites without a limit on the <a href="/invites">invite page</a>.</p>
     <h2 class="h3">Recent invites</h2>
@@ -78,19 +238,19 @@ export async function adminCanInvite(ctx) {
   const on = form.get("value") === "1" ? 1 : 0;
   const res = await ctx.env.DB.prepare(`UPDATE users SET can_invite = ? WHERE id = ?`).bind(on, id).run();
   if (!res.meta.changes) return notFound(ctx);
-  return redirect(`/admin/invites?notice=${on ? "can_invite_on" : "can_invite_off"}`);
+  return redirect(`${adminReturn(form.get("return")) || "/admin/invites"}?notice=${on ? "can_invite_on" : "can_invite_off"}`);
 }
 
 /** Pause inviting for a member and everyone below them in the invite tree, and withdraw the invites still waiting. */
 export async function adminPauseTree(ctx) {
-  await mutation(ctx);
+  const form = await mutation(ctx);
   if (!isAdmin(ctx)) return notFound(ctx);
   const id = idParam(ctx.params.id);
   if (!id) return notFound(ctx);
   const exists = await ctx.env.DB.prepare(`SELECT 1 AS x FROM users WHERE id = ?`).bind(id).first();
   if (!exists) return notFound(ctx);
   await pauseInviteTree(ctx.env, id);
-  return redirect("/admin/invites?notice=tree_paused");
+  return redirect(`${adminReturn(form.get("return")) || "/admin/invites"}?notice=tree_paused`);
 }
 
 // ---- photos: move D1-stored photos to R2, a batch at a time ----
@@ -100,7 +260,7 @@ export async function adminPhotos(ctx) {
   const c = await ctx.env.DB.prepare(`SELECT SUM(storage = 'd1') AS d1, SUM(storage = 'r2') AS r2 FROM images`).first();
   const on = r2On(ctx.env);
   const body = html`<section class="wrap narrow section">
-    ${adminNav("/admin/photos")}
+    ${adminNav("Photos")}
     <h1 class="h1">Photo storage</h1>
     <p class="muted">${c?.r2 || 0} in R2, ${c?.d1 || 0} still in the database. ${on ? "R2 is connected." : "R2 is not connected here, so new photos go to the database."}</p>
     ${on && c?.d1
@@ -145,7 +305,7 @@ export async function adminSettings(ctx) {
     </form>`);
   }
   const body = html`<section class="wrap narrow section">
-    ${adminNav("/admin/settings")}
+    ${adminNav("Settings")}
     <h1 class="h1">Settings</h1>
     ${cards}
   </section>`;
