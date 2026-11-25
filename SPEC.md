@@ -193,7 +193,7 @@ form (works without JS; JS enhances with autosubmit and an off-canvas filter she
 - Minors: accounts are 18+ (checkbox at first sign-in); "all-ages friendly" flags for shows.
 - Licensing/insurance: short plain-language FAQ on `/faq` with "not legal advice" and links
   (filled from product-research.md).
-- No invite-only in v1 (noted as a launch decision for Mike).
+- Signup is invite-only (Mike, 2026-11-01: "Invite only to start. And what id like to do is invited users can also invite users"). See Accounts and Invites. An admin can switch invite-only or open on `/admin/settings` (stored in D1); the `INVITE_ONLY` var is the default when no stored setting exists.
 
 ### Pages
 `/` home · `/artists` · `/venues` · `/a/:slug` · `/v/:slug` · `/passing-through` · `/t/:id` tour ·
@@ -201,7 +201,9 @@ form (works without JS; JS enhances with autosubmit and an off-canvas filter she
 `/dashboard` · `/dashboard/artists/new|:id/edit` · `/dashboard/venues/new|:id/edit` ·
 `/dashboard/tours/new?artist=|:id/edit` · `/dashboard/alerts` · `/dashboard/hellos` ·
 `/hello/new?to=<a|v>:<slug>&from=` · `/safety` · `/faq` · `/about` ·
-`/join?code=` · `/invites` · `/admin/reports` · `/admin/invites` · `/admin/photos` · 404. Sign out = POST `/signout`.
+`/join?code=` · `/invites` · `/search` · `/admin/reports` · `/admin/invites` · `/admin/photos` · `/admin/settings` · 404. Sign out = POST `/signout`.
+`/search` is a redirect, not a page: GET answers 302 to `/artists` (`kind=artists`), `/passing-through` (`kind=passing`) or `/venues` (anything else, including no `kind`), carrying `near` (cut to 100 characters) and `radius` (cut to 4) when given; it is the target of the search pill's form.
+`/admin/settings` is the admin-only page (403 for others) for values that change without a deploy. It shows each setting from `SETTING_DEFS` (today: signup invite-only or open) as radio options with a Save button, who changed it and when, and the last 10 changes; POST saves it and appends to the change log.
 
 ### Security requirements (gated by tests)
 - Every mutating route is POST, requires session, checks ownership server-side, and checks `Origin`

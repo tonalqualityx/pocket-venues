@@ -1,6 +1,6 @@
 // Pocket Venues prototype: one Cloudflare Worker with static assets, D1, send_email and a daily cron.
 // Conventions follow ~/Documents/scp-feedback/wrangler.jsonc.
-// DO NOT deploy from here without replacing the placeholder database_id (see README "Deploy").
+// The database_id below is the preview database (demo seed data). A launch uses a fresh D1 (see README "Deploy").
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "pocket-venues",
@@ -19,7 +19,7 @@
     {
       "binding": "DB",
       "database_name": "pocket-venues",
-      // PLACEHOLDER. Replace with the id from `wrangler d1 create pocket-venues` at deploy time.
+      // The preview database id. A launch uses a fresh D1: create one with `wrangler d1 create pocket-venues` and put its id here.
       "database_id": "4d5f59d6-665a-47da-a0d2-7b6b5a3c5669",
       "migrations_dir": "migrations"
     }

@@ -50,9 +50,9 @@ seed/                   generated SQL (places.sql, demo.sql)
 tests/                  node:test suites (index.js makes `node --test tests/` work on Node 24+), browser/smoke.py, fixtures/ (real images made by Chromium)
 ```
 
-## Deploy (not done in this build)
+## Deploy
 
-1. `wrangler d1 create pocket-venues`, put the real id in `wrangler.jsonc` (it holds the placeholder `00000000-...`).
+1. `wrangler.jsonc` holds the preview database id `4d5f59d6-665a-47da-a0d2-7b6b5a3c5669`. The private preview is deployed and serving at https://pocket-venues.mike-837.workers.dev (behind a preview key, noindex). R2 is not enabled on the Cloudflare account yet; when the `PHOTOS` binding is missing the app keeps new photos in D1 (`src/lib/photos.js`). A launch uses a fresh D1 (step 6): `wrangler d1 create pocket-venues` and put its id in `wrangler.jsonc`.
 2. `wrangler d1 migrations apply pocket-venues --remote`; load `seed/places.sql` (required) and `seed/demo.sql` (preview only).
 3. **Lock the preview before anything else:** `wrangler secret put PREVIEW_KEY` (a long random string). From then on every request
    except `/robots.txt` needs the `pv_preview` cookie. Share the link `https://pocket-venues.mike-837.workers.dev/preview?key=<PREVIEW_KEY>`;
@@ -60,7 +60,9 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
    `noindex, nofollow` and robots.txt disallows all. Rotate the key by putting a new secret (old cookies stop working at once).
 4. Keep `DEMO_MODE=true` and `DEMO_SHOW_ADMIN_LINK=false` on any shared preview. `DEMO_MODE=false` sends real email. `SITE_URL` already
    points at the preview; change it with any custom domain, because origin checks and digest links use it.
-5. `wrangler deploy`. Nothing in this repo deploys, touches DNS, or uses `--remote`.
+5. `wrangler deploy`, run by hand: no script in this repo deploys or touches DNS. The gate (`scripts/qa.sh` and the `dev-*` scripts) is local only.
+   Two scripts write to the preview D1 with `--remote`: `scripts/remote-reset-demo.sh` wipes it back to the demo seed, and `scripts/remote-smoke.sh`
+   adds invite rows, runs the browser smoke against the preview, and resets it before and after. Preview only.
 6. **Launch on a fresh database, never the preview one.** The preview D1 holds the demo seed, including the public demo invite code
    (`demo-invite-open-door-0001`) and its demo accounts. Create a new D1, apply the migrations there, and point `wrangler.jsonc` at it. Never run
    `demo-seed` or `scripts/remote-reset-demo.sh` against it. (As a backstop, invites from demo accounts are refused unless `DEMO_MODE` is `"true"`.)
@@ -146,7 +148,7 @@ for a visible profile or to its owner. Caps: 5 artist and 5 venue profiles per p
 - **Copy** avoids dashes and exclamation marks everywhere, including seeded bios. Date ranges use a plain hyphen ("Nov 14-16").
 - **Safety and FAQ copy** is written from `research/product-research.md` sections 3 to 5, as general information, not legal advice.
 - **Migrations.** `0001_init.sql` was edited in place to make profile, hello, tour, stop and image ids `AUTOINCREMENT` (a deleted profile's id must never be
-  handed to a new one now that hellos and reports outlive profiles). Nothing is deployed, so there is no remote database to migrate; reset the local one.
+  handed to a new one now that hellos and reports outlive profiles). The preview D1 holds demo seed data; a launch starts from a fresh D1 and migrations applied there, and local dev is reset with `scripts/dev-reset.sh`.
 - Not built (per SPEC): maps, saved/heart, reviews, chat, phone verification.
 
 ## Demo data
