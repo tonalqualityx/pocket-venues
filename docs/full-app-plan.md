@@ -146,6 +146,7 @@ New pages are marked **new**; reworked pages **changes**; the rest are built and
 - `/dashboard` (changes [1])
 - `/dashboard/hellos` inbox with tabs (changes [1]); `/dashboard/hellos/:id` one hello (**new** [1]); `/hello/new` composer (changes [2])
 - `/dashboard/alerts` (changes [1]: a set-up card when alerts are off)
+- `/report` report form (changes [2]: a one-line gloss under each reason)
 - `/dashboard/artists/new`, `/:id/edit`, `/dashboard/venues/new`, `/:id/edit` (changes [2]: tabbed editor)
 - `/dashboard/tours/new`, `/:id/edit` (changes [2]: three steps)
 - `/invites` (changes [1]: states the 30-day expiry beside the copy button)
@@ -183,7 +184,7 @@ Sample screens are in `research/shots-full-app/<stem>-desktop.png` and `-mobile.
 - **Decision.** Keep the form. Add the line "Keep contact on Pocket Venues until you are comfortable. Read the safety guide." with a link, and show the profile being written to as a small card at the top.
 - **Follows** `meetup-app-profile-view` (one big contact button leading here) and design-patterns section 3 "Trust and safety".
 
-### 6.5 Touring alerts feed [phase 1, small]
+### 6.5 Touring alerts feed [phase 1, card 1.5]
 - **Decision.** Keep the weekly groups and the Interested and Not this time buttons. When a member has a venue with alerts off, show a dismissible card at the top of the feed, "Get told when artists pass near you", with one button to the settings. The digest email subject is one plain sentence ("2 artists are passing near The Back Room this week").
 - **Follows** `github-app-inbox` (the set-up card inside the inbox) and `songkick-app-notifications-alert` (a one-sentence alert).
 
@@ -195,7 +196,7 @@ Sample screens are in `research/shots-full-app/<stem>-desktop.png` and `-mobile.
 - **Decision.** A flat list of rows, each opening one screen: Name, Email (shown greyed with "Write to us to change it"), Notifications, Blocked people (with Unblock), Sign out. Deleting the account is not planned (section 4).
 - **Follows** `mighty-personal-settings` (a settings hub list), `wordpress-playground-profile-edit` (a locked field clearly greyed). Avoids `wordpress-profile-edit` (one long page).
 
-### 6.8 Invites [phase 1, small]
+### 6.8 Invites [phase 1, card 1.8]
 - **Decision.** Keep the page. Beside the copy button, state "This link works once and expires on <date>".
 - **Follows** `calcom-admin-invite-member` ("Copy invite link (expires after 7 days)").
 
@@ -268,6 +269,7 @@ These keep their current layout. Each follows its own preview screen (`qa/shots/
 | `/faq` | `faq` | `hipcamp-host` (FAQ accordion) | Keep. |
 | `/signin`, `/auth/verify` | `signin`, `signin-sent`, `verify` | `mighty-onboarding-signup-c` (the plain card as the floor), `calcom-signup-page` (one primary button) | Keep: email only, no passwords, no social logins. |
 | `/join?code=` | `join-valid`, `join-invalid` | `calcom-signup-page` | Keep. |
+| `/report` | `demo-report` | `mastodon-moderation-report` ("Tell us what's going on", each reason with a one-line gloss) | Keep the one-screen form and its five reasons. Phase 2 adds the one-line gloss under each reason, the same gloss admins see in 6.19. |
 | 404 | `not-found` | design-patterns section 3 "Empty states" | Keep. |
 | 401 preview page | none (outside the smoke run) | the 404 screen | Keep: one line, no navigation. |
 | `/invites` | `demo-invites` | `calcom-admin-invite-member` | Keep, plus the expiry line in 6.8. |
@@ -328,10 +330,10 @@ Dates are targets for a lower-priority side project; the two-week Dox check read
 | 1.2 | Pocket Venues: signed-in navigation (phone tab bar, desktop menu) | reasoning | 1.1 |
 | 1.3 | Pocket Venues: dashboard leads with what needs you | reasoning | 1.2 |
 | 1.4 | Pocket Venues: hellos inbox with states, unread dots and a page per hello | reasoning | 1.2 |
-| 1.5 | Pocket Venues: email notices for hellos and the notification settings screen | standard | 1.4 |
+| 1.5 | Pocket Venues: email notices for hellos and the notification settings screen (also the alerts set-up card, 6.5) | standard | 1.4 |
 | 1.6 | Pocket Venues: admin home and members pages | reasoning | 1.1 |
 | 1.7 | Pocket Venues: suspend and restore a member, with an admin action log | standard | 1.6 |
-| 1.8 | Pocket Venues: admin settings screen and three more settings | reasoning | 1.6 |
+| 1.8 | Pocket Venues: admin settings screen and three more settings (also the invite expiry line, 6.8) | reasoning | 1.6 |
 | 1.9 | Pocket Venues: admin reports queue and email log | reasoning | 1.7 |
 | 1.10 | Pocket Venues: account page and blocked people | reasoning | 1.5 |
 | P2 | Plan and file Pocket Venues phase 2 build cards | standard | 1.1 to 1.10 |
@@ -346,7 +348,7 @@ Card links are in section 11.
 - Saved hearts and the Saved page (6.14; the saves migration)
 - Search summary, chips, filter sheet with count, Passing through date pills (6.11)
 - Tour editor in three steps with the range picker (6.13)
-- Hello composer safety line (6.4) and the empty-state pass (6.15)
+- Hello composer safety line (6.4), the report form glosses (6.22) and the empty-state pass (6.15)
 
 ### Phase 3: the map and the last pieces (cards filed by P3, target 2027-02-24)
 - US outline SVG built from Census data by a script, and the map view on browse with town-level circles (6.11; section 8)
