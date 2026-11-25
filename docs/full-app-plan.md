@@ -232,7 +232,7 @@ Sample screens are in `research/shots-full-app/<stem>-desktop.png` and `-mobile.
 - **Follows** design-patterns section 3 "Empty states" (binding).
 
 ### 6.16 Admin home [phase 1]
-- **Decision.** `/admin` is a plain list of rows with a count on each: Members (total), Reports (open), Invites (waiting), Photos (in D1), Email log (last 24 hours), Settings, Action log. The admin nav on every admin page becomes a link back to this list plus the page title.
+- **Decision.** `/admin` is a plain list of rows with a count on each: Members (total), Reports (open), Invites (waiting), Photos (in D1), Email log (last 24 hours), Settings, Action log. Card 1.6 builds the page with the rows that exist then; cards 1.7 and 1.9 add the Action log and Email log rows. The admin nav on every admin page becomes a link back to this list plus the page title.
 - **Follows** `mighty-admin-settings` (admin entry as a plain list).
 
 ### 6.17 Admin settings [phase 1]
@@ -253,7 +253,7 @@ Sample screens are in `research/shots-full-app/<stem>-desktop.png` and `-mobile.
 
 ### 6.21 Action log [phase 1]
 - **Decision.** `/admin/log`: every admin action (setting changed, profile hidden, sender hidden, member suspended or restored, inviting paused, report dismissed) with who, when, what and the note. Read only.
-- **Follows** the settings history built on 2026-11-25 (same rows, one list).
+- **Follows** `squarespace-app-admin-alerts` (title, one sentence and time per row) and the settings history built on 2026-11-25 (same rows, one list).
 
 ### 6.22 Screens kept as built
 These keep their current layout. Each follows its own preview screen (`qa/shots/<name>-1440.png` and `-390.png`, written by the smoke run, gitignored) and the research sample it was built from. Phase 2's empty-state pass and phase 3's final design review touch them only for consistency.
