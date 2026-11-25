@@ -81,13 +81,13 @@ async function invitesView(ctx, { values = {}, errors = {}, status = 200, fresh 
 
 export async function invitesPage(ctx) {
   requireUser(ctx);
-  if (!inviteOnly(ctx.env)) return notFound(ctx);
+  if (!inviteOnly(ctx.env, ctx.settings)) return notFound(ctx);
   return invitesView(ctx);
 }
 
 export async function inviteCreate(ctx) {
   const form = await mutation(ctx);
-  if (!inviteOnly(ctx.env)) return notFound(ctx);
+  if (!inviteOnly(ctx.env, ctx.settings)) return notFound(ctx);
   const f = new Fields(form);
   const email = f.get("email").toLowerCase();
   const note = f.text("note", { label: "your note", max: INVITE_NOTE_MAX, multiline: true });

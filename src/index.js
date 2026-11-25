@@ -3,6 +3,7 @@
  * The Worker routes every request (run_worker_first); /css /js /fonts /img go to ASSETS.
  */
 import { loadSession } from "./lib/auth.js";
+import { loadSettings } from "./lib/settings.js";
 import { secure, redirect } from "./lib/http.js";
 import { runDigest } from "./lib/alerts.js";
 import { cleanupExpired } from "./lib/cleanup.js";
@@ -97,6 +98,8 @@ add("POST", "/admin/users/:id/can-invite", admin.adminCanInvite);
 add("POST", "/admin/users/:id/pause-tree", admin.adminPauseTree);
 add("GET", "/admin/photos", admin.adminPhotos);
 add("POST", "/admin/images/move-to-r2", admin.adminMoveToR2);
+add("GET", "/admin/settings", admin.adminSettings);
+add("POST", "/admin/settings", admin.adminSettingsSave);
 
 const STATIC = /^\/(css|js|fonts|img)\//;
 
@@ -117,6 +120,8 @@ async function handle(request, env, execCtx) {
   const method = request.method === "HEAD" ? "GET" : request.method;
   const session = await loadSession(env, request).catch(() => null);
   const ctx = { request, env, execCtx, url, method: request.method, user: session?.user || null, session: session?.session || null, params: {} };
+  // One cheap read per page request: admin settings (signup mode) take effect on the next request, no deploy.
+  ctx.settings = await loadSettings(env);
 
   let matched = null;
   let pathExists = false;

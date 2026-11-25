@@ -13,11 +13,11 @@ const MIN_FILL = 2;
 
 const waitUntilOf = (ctx) => (ctx.execCtx && typeof ctx.execCtx.waitUntil === "function" ? (p) => ctx.execCtx.waitUntil(p) : null);
 
-const heading = (ctx) => (inviteOnly(ctx.env) ? "Sign in" : "Sign in or make an account");
+const heading = (ctx) => (inviteOnly(ctx.env, ctx.settings) ? "Sign in" : "Sign in or make an account");
 
 /** Shown under the sign-in form and the "check your email" answer, so nobody can tell members from non-members. */
 const inviteLine = (ctx) =>
-  inviteOnly(ctx.env)
+  inviteOnly(ctx.env, ctx.settings)
     ? html`<p class="small muted">New here? Pocket Venues is invite-only for now. Ask a member for an invite, or join the waitlist at <a href="https://pocketvenues.com" rel="noopener">pocketvenues.com</a>.</p>`
     : "";
 
@@ -44,7 +44,7 @@ export async function signinPage(ctx) {
     turnstile: true,
     body: html`<section class="wrap auth-wrap"><div class="auth-card">
       <h1 class="h2">${heading(ctx)}</h1>
-      <p class="muted">${inviteOnly(ctx.env) ? "One link, one click." : "One link, one click. The same page works for both."}</p>
+      <p class="muted">${inviteOnly(ctx.env, ctx.settings) ? "One link, one click." : "One link, one click. The same page works for both."}</p>
       ${signinForm(ctx, { next })}
       ${inviteLine(ctx)}
       <p class="small muted">By continuing you confirm you are 18 or older. Read our <a href="/safety">safety guide</a> before you meet anyone.</p>
@@ -68,7 +68,7 @@ function invalidInvitePage(ctx) {
 /** An invite link: names the inviter and shows the same sign-in form, carrying the code. */
 export async function joinPage(ctx) {
   if (ctx.user) return redirect("/dashboard");
-  if (!inviteOnly(ctx.env)) return redirect("/signin");
+  if (!inviteOnly(ctx.env, ctx.settings)) return redirect("/signin");
   const invite = await findValidInvite(ctx.env, ctx.url.searchParams.get("code"));
   if (!invite) return invalidInvitePage(ctx);
   const who = invite.inviter_name || "A Pocket Venues member";
@@ -115,7 +115,7 @@ export async function signinPost(ctx) {
 
   // Invites only gate account creation. A member signs in as always; a stranger needs a good code.
   let inviteId = null;
-  if (inviteOnly(ctx.env)) {
+  if (inviteOnly(ctx.env, ctx.settings)) {
     const member = await ctx.env.DB.prepare(`SELECT 1 AS x FROM users WHERE email = ?`).bind(email).first();
     if (!member) {
       const invite = code ? await findValidInvite(ctx.env, code) : null;
@@ -179,7 +179,7 @@ export async function verifyPost(ctx) {
   const spent = await spendLoginToken(ctx.env, token);
   if (!spent) return errorPage(ctx, 400, "That link did not work", "Sign-in links work once and expire after 15 minutes. Head back and ask for a new one.");
   let user = await ctx.env.DB.prepare(`SELECT * FROM users WHERE email = ?`).bind(spent.email).first();
-  if (!user && inviteOnly(ctx.env)) {
+  if (!user && inviteOnly(ctx.env, ctx.settings)) {
     // A new account. Spend the invite first (atomic), then create the user. An existing account never spends an invite.
     // Claim and account creation are one D1 batch (one transaction): if the user insert fails, the invite is not spent.
     const out = spent.invite_id ? await claimInviteAndCreateUser(ctx.env, spent.invite_id, spent.email) : "invalid";

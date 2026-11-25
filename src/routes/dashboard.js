@@ -91,7 +91,7 @@ export async function dashboardPage(ctx) {
   }
 
   let invite = "";
-  if (inviteOnly(ctx.env)) {
+  if (inviteOnly(ctx.env, ctx.settings)) {
     const left = await invitesLeft(ctx.env, ctx.user);
     const sub = ctx.user.can_invite === 0 ? "Inviting is paused on your account" : left === null ? "Bring in people you would vouch for" : `${left} ${left === 1 ? "invite" : "invites"} left`;
     invite = html`<a class="quick" href="/invites">${icon("plus")}<span><strong>Invite someone</strong><span class="muted">${sub}</span></span></a>`;

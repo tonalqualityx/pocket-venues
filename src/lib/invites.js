@@ -7,8 +7,17 @@ export const INVITE_DAILY_LIMIT = 10;
 export const INVITE_NOTE_MAX = 280;
 export const CODE_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
-/** Signup is invite-only unless INVITE_ONLY is exactly "false". A missing or odd value fails closed. */
-export const inviteOnly = (env) => String(env.INVITE_ONLY) !== "false";
+/**
+ * Signup is invite-only unless the value in force is exactly "false". A missing or odd value fails closed.
+ * `settings` is what the request loaded from D1 ({invite_only: "true"|"false"} when an admin has set it): a stored value wins over the
+ * INVITE_ONLY Worker variable, which is the default when no row exists. Pass nothing to use the variable alone. null means the stored
+ * settings could not be read, which is invite-only.
+ */
+export function inviteOnly(env, settings) {
+  if (settings === null) return true;
+  const stored = settings && Object.hasOwn(settings, "invite_only") ? settings.invite_only : undefined;
+  return String(stored === undefined ? env.INVITE_ONLY : stored) !== "false";
+}
 
 /** Invites from demo accounts (the public demo code in the seed) work only while DEMO_MODE is "true". */
 const demoOn = (env) => (String(env.DEMO_MODE) === "true" ? 1 : 0);

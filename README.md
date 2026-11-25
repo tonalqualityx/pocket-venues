@@ -32,14 +32,14 @@ The preview-gate tests (`tests/gate.test.mjs`) start their own second `wrangler 
 `PREVIEW_KEY` set and a separate, migrations-only database in `.wrangler/state-gate`, and stop it when the suite ends.
 
 Sign in as `demo@pocketvenues.com` (owns 2 artist and 2 venue profiles, has alerts and hellos) or
-`admin@pocketvenues.com` (sees `/admin/reports`, `/admin/invites`, `/admin/photos`). Strangers need an invite: the admin makes one on `/invites`,
+`admin@pocketvenues.com` (sees `/admin/reports`, `/admin/invites`, `/admin/photos`, `/admin/settings`). Strangers need an invite: the admin makes one on `/invites`,
 or open `/join?code=demo-invite-open-door-0001` from the seed. With `DEMO_MODE=true` the sign-in link is shown on screen and no email is sent.
 
 ## Layout
 
 ```
 wrangler.jsonc          Worker, ASSETS (run_worker_first), D1 DB, send_email EMAIL, cron 13:00 UTC, vars
-migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column)
+migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column), 0004_settings.sql (admin settings and their change log)
 src/index.js            router, fetch + scheduled handlers
 src/lib/                html (the one escaping helper), auth, gate (preview wall), body (streamed size limit), images (metadata stripping),
                         cleanup, geo, validate, embeds, art, alerts, queries, email, dates, invites, turnstile, photos (R2)
@@ -64,13 +64,13 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 6. **Launch on a fresh database, never the preview one.** The preview D1 holds the demo seed, including the public demo invite code
    (`demo-invite-open-door-0001`) and its demo accounts. Create a new D1, apply the migrations there, and point `wrangler.jsonc` at it. Never run
    `demo-seed` or `scripts/remote-reset-demo.sh` against it. (As a backstop, invites from demo accounts are refused unless `DEMO_MODE` is `"true"`.)
-7. **Round 2 switches** (details below): apply migration `0003_invites.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
+7. **Round 2 switches** (details below): apply migrations `0003_invites.sql` and `0004_settings.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
 
 ### Round 2 config
 
 | Var / secret | What it does |
 |---|---|
-| `INVITE_ONLY` | Signup is invite-only unless the value is exactly `"false"`; a missing or odd value also means invite-only. `"true"` in `wrangler.jsonc`. |
+| `INVITE_ONLY` | The default signup mode, used only while no stored setting exists: invite-only unless the value is exactly `"false"`; a missing or odd value also means invite-only. `"true"` in `wrangler.jsonc`. An admin changes the live mode on `/admin/settings` (stored in D1, no deploy); a stored value wins over this variable. |
 | `INVITES_PER_MEMBER` | `"5"`: invites a member may have waiting or used at once. Admins have no limit. |
 | `TURNSTILE_SITE_KEY` | Public site key. Set to the "Pocket Venues" widget (`0x4AAAAAAFvxe8N0XYJtgeCb`, hosts: the workers.dev preview, pocketvenues.com, www) since 2026-11-01; its secret is set. Empty = Turnstile off. |
 | `TURNSTILE_SECRET` | Secret for siteverify. Never in a file: `wrangler secret put TURNSTILE_SECRET`. |
@@ -85,6 +85,11 @@ create a Turnstile widget for the workers.dev hostname (and later pocketvenues.c
 **R2 photos.** The binding `PHOTOS` points at bucket `pocket-venues-photos`. Local dev simulates it, no account needed. Before the first deploy:
 `wrangler r2 bucket create pocket-venues-photos`. Without the binding the app still works and keeps new photos in D1. After deploying with the
 bucket, sign in as an admin, open `/admin/photos` and press "Move the next 20 to R2" until none are left (it is safe to repeat).
+
+**Settings.** `/admin/settings` is the admin page for values that should change without a deploy. The first is signup: invite-only or open. Settings live in
+the D1 table `settings` (key, value, who, when) with every change also appended to `settings_log`; each request reads them once into `ctx.settings`.
+No row means the setting's default applies (for signup, the `INVITE_ONLY` variable), and a stored value that is not exactly `"false"` is invite-only.
+A new setting is one more entry in `SETTING_DEFS` in `src/lib/settings.js`; the page renders from that list. Non-admins get 403.
 
 **Invites.** Admins make founders' invites on `/invites` with no limit. `/admin/invites` shows who invited whom and can pause a member's inviting
 or withdraw any invite. The seed's waiting invite (`/join?code=demo-invite-open-door-0001`) is a public demo code: it exists only where
@@ -160,7 +165,7 @@ https://citadel.becomeindelible.com/tasks/26f87dfc-ac93-4c5d-8965-cf12b94e48d6).
 | Put the repo on GitHub (private) | whole history | git remote `origin`, this README |
 | Gather what exists into one inventory | SPEC.md, README, research/, qa/, Drive "Pocket Venues", preview, pocketvenues.com | `docs/inventory.md` |
 | Collect sample screens for the full app | research/shots, research/design-patterns.md | `research/shots-full-app/`, `research/full-app-screens.md` |
-| Admin settings page (invite-only / open) | src/routes (admin), migrations/ | `/admin/settings`, new migration, tests |
+| Admin settings page (invite-only / open) | src/routes (admin), migrations/ | `/admin/settings`, migration `0004_settings.sql`, `tests/settings.test.mjs` (built) |
 | USPTO search for the name | research/product-research.md s6 | a page emailed to Mike |
 | Move photos to R2 (after Mike turns R2 on) | README "R2 photos" | R2 bucket, deploy config |
 | Write the full-app plan and file build cards | `docs/inventory.md`, `research/full-app-screens.md` | `docs/full-app-plan.md`, build cards |

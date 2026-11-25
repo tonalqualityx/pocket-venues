@@ -99,7 +99,7 @@ export async function faqPage(ctx) {
     ["What does Passing through do?", html`<p>An artist on the road posts the towns and dates. Hosts who turned on touring alerts and live near the route get a short heads up and can say hello. Hosts' names and addresses are never shown to artists in this step.</p>`],
     ["How do I report a problem?", html`<p>Use the Report link on any profile, tour or hello. A person reads it. In an emergency, call 911.</p>`],
   ];
-  if (inviteOnly(ctx.env)) qa.splice(-1, 0, ["How do I join?", html`<p>Pocket Venues is invite-only for now. A member sends you a link by email or text, and the link lets you make your account. Once you are in, you can invite people you would vouch for, from the Invite someone card on your dashboard. No invite yet? Ask a member, or join the waitlist at ${ext("https://pocketvenues.com", "pocketvenues.com")}.</p>`]);
+  if (inviteOnly(ctx.env, ctx.settings)) qa.splice(-1, 0, ["How do I join?", html`<p>Pocket Venues is invite-only for now. A member sends you a link by email or text, and the link lets you make your account. Once you are in, you can invite people you would vouch for, from the Invite someone card on your dashboard. No invite yet? Ask a member, or join the waitlist at ${ext("https://pocketvenues.com", "pocketvenues.com")}.</p>`]);
   return page(ctx, {
     title: "Questions and answers",
     body: html`<section class="wrap prose-page section">

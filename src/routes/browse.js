@@ -227,7 +227,7 @@ export async function passingPage(ctx) {
 // ---- home ----
 /** Under invite-only, a visitor who is not signed in gets a way in for members and a pointer for everyone else. */
 function joinCta(ctx, href, text, cls) {
-  if (inviteOnly(ctx.env) && !ctx.user) return html`<p><a class="${cls}" href="/signin">Sign in</a></p><p class="small muted">Have an invite? Use the link in it.</p>`;
+  if (inviteOnly(ctx.env, ctx.settings) && !ctx.user) return html`<p><a class="${cls}" href="/signin">Sign in</a></p><p class="small muted">Have an invite? Use the link in it.</p>`;
   return html`<p><a class="${cls}" href="${href}">${text}</a></p>`;
 }
 

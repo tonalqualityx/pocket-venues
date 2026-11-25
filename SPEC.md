@@ -59,12 +59,12 @@ messaging, reviews, ticketing (per discovery doc). Contact happens off-platform.
 - Email verified = signed in at least once via the link (badge "Email verified" on profiles, plus
   "Member since <month year>").
 - Phone verification: NOT in the prototype (SMS cost + vendor). Flagged for launch.
-- **Invite-only signup (ruling 2026-11-01).** With `INVITE_ONLY=true` an account can only be created with an invite; existing accounts
+- **Invite-only signup (ruling 2026-11-01).** While signup is invite-only (the default), an account can only be created with an invite; admins can switch signup to open, or back, on `/admin/settings` with no deploy (stored in D1, who and when recorded); existing accounts
   sign in as always. Invited members can invite others. Contact stays by accepted hello (unchanged).
 - A **Turnstile** check and **R2** photos are described in their own sections below.
 
 ### Invites
-- Config: `INVITE_ONLY` ("true" in `wrangler.jsonc` and in local dev; anything else = the old open signup) and `INVITES_PER_MEMBER` ("5").
+- Config: `INVITE_ONLY` ("true" in `wrangler.jsonc` and in local dev; the default mode only, used while no admin setting is stored: exactly "false" = open signup, anything else = invite-only; a stored admin setting wins and also fails closed unless exactly "false") and `INVITES_PER_MEMBER` ("5").
 - Table `invites`: `code_hash` (sha256 hex of a 128-bit random code, unique; the code itself is never stored), `inviter_user_id`, `invitee_email`
   (informational, lowercased), `note` (<= 280, shown to the invitee), `created_at`, `expires_at` (30 days), `used_by_user_id`, `used_at`, `revoked_at`.
   `users.invited_by` (NULL for founders and seed accounts), `users.can_invite` (default 1), `login_tokens.invite_id`.

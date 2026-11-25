@@ -3,15 +3,16 @@ import { redirect } from "../lib/http.js";
 import { nowIso } from "../lib/dates.js";
 import { inviteStatus, inviteOnly, pauseInviteTree } from "../lib/invites.js";
 import { r2On, movePhotosToR2 } from "../lib/photos.js";
-import { page, notFound } from "../views/layout.js";
+import { page, notFound, errorPage } from "../views/layout.js";
+import { SETTING_DEFS, settingValue, saveSetting, settingHistory } from "../lib/settings.js";
 import { csrfInput } from "../views/components.js";
-import { mutation, idParam } from "./util.js";
+import { mutation, idParam, requireUser } from "./util.js";
 
 const isAdmin = (ctx) => !!(ctx.user && ctx.user.is_admin);
 
 export function adminNav(cur) {
   const link = (href, text) => html`<a class="btn ${cur === href ? "btn-primary" : "btn-ghost"}" href="${href}"${cur === href ? html` aria-current="page"` : ""}>${text}</a>`;
-  return html`<nav class="admin-nav" aria-label="Admin"><p>${link("/admin/reports", "Reports")} ${link("/admin/invites", "Invites")} ${link("/admin/photos", "Photos")}</p></nav>`;
+  return html`<nav class="admin-nav" aria-label="Admin"><p>${link("/admin/reports", "Reports")} ${link("/admin/invites", "Invites")} ${link("/admin/photos", "Photos")} ${link("/admin/settings", "Settings")}</p></nav>`;
 }
 
 // ---- invites: who invited whom, pause a member's inviting, withdraw any invite ----
@@ -32,7 +33,7 @@ export async function adminInvites(ctx) {
   const body = html`<section class="wrap section">
     ${adminNav("/admin/invites")}
     <h1 class="h1">Invites</h1>
-    <p class="muted">${inviteOnly(ctx.env) ? "Signup is invite-only." : "Invite-only is off, so signup is open."} Admins can make invites without a limit on the <a href="/invites">invite page</a>.</p>
+    <p class="muted">${inviteOnly(ctx.env, ctx.settings) ? "Signup is invite-only." : "Invite-only is off, so signup is open."} Admins can make invites without a limit on the <a href="/invites">invite page</a>.</p>
     <h2 class="h3">Recent invites</h2>
     ${inv.results.length
       ? html`<div class="hello-list">${inv.results.map((x) => {
@@ -117,4 +118,44 @@ export async function adminMoveToR2(ctx) {
   const res = await movePhotosToR2(ctx.env, 20, after);
   if (res.remaining === null) return redirect("/admin/photos");
   return redirect(`/admin/photos?notice=moved${res.next ? `&after=${res.next}` : ""}`);
+}
+
+// ---- settings: values an admin can change without a deploy. Non-admins get 403 (signed-out visitors go to sign in first). ----
+const forbidden = (ctx) => errorPage(ctx, 403, "Admins only", "This page is for Pocket Venues admins.");
+
+const whoText = (r) => r.display_name || r.email || "a removed account";
+
+export async function adminSettings(ctx) {
+  requireUser(ctx);
+  if (!isAdmin(ctx)) return forbidden(ctx);
+  const cards = [];
+  for (const def of SETTING_DEFS) {
+    const current = settingValue(ctx.env, ctx.settings, def.key);
+    const history = await settingHistory(ctx.env, def.key, 10);
+    const last = history[0];
+    cards.push(html`<form class="card stack" method="post" action="/admin/settings">
+      ${csrfInput(ctx)}<input type="hidden" name="key" value="${def.key}">
+      <fieldset><legend class="h3">${def.label}</legend>
+        <p class="muted">${def.help}</p>
+        ${def.options.map((o) => html`<p><label><input type="radio" name="value" value="${o.value}"${o.value === current ? " checked" : ""}> <strong>${o.label}</strong> <span class="muted">${o.note}</span></label></p>`)}
+      </fieldset>
+      <p><button class="btn btn-primary" type="submit">Save</button></p>
+      <p class="muted small" data-setting-last>${last ? html`Last changed ${last.changed_at.slice(0, 16).replace("T", " ")} UTC by ${whoText(last)}.` : "Never changed here. The server default applies."}</p>
+      ${history.length > 1 ? html`<details><summary>Recent changes</summary><ul>${history.map((h) => html`<li>${h.changed_at.slice(0, 16).replace("T", " ")} UTC: ${def.options.find((o) => o.value === h.value)?.label || h.value}, by ${whoText(h)}</li>`)}</ul></details>` : ""}
+    </form>`);
+  }
+  const body = html`<section class="wrap narrow section">
+    ${adminNav("/admin/settings")}
+    <h1 class="h1">Settings</h1>
+    ${cards}
+  </section>`;
+  return page(ctx, { title: "Settings", body, noindex: true });
+}
+
+export async function adminSettingsSave(ctx) {
+  const form = await mutation(ctx);
+  if (!isAdmin(ctx)) return forbidden(ctx);
+  const ok = await saveSetting(ctx.env, String(form.get("key") || ""), String(form.get("value") || ""), ctx.user.id);
+  if (!ok) return errorPage(ctx, 400, "We could not save that", "That choice is not one this setting offers. Go back and pick one of the options.");
+  return redirect("/admin/settings?notice=saved");
 }
