@@ -1,0 +1,358 @@
+# Pocket Venues: the full-application plan
+
+Written 2026-11-25 for the Citadel project "Pocket Venues: the artist and venue app (side project)". Starts from `docs/inventory.md` (what exists) and `research/full-app-screens.md` plus `research/design-patterns.md` (sample screens). This file decides what the full app is, screen by screen, and how it gets built. The build cards are filed from it.
+
+**The point.** The private preview already does the hard parts: invite-only accounts, profiles for artists and spaces, search by distance, the hello that reveals contact only when both sides agree, and touring alerts. What it lacks is the signed-in side a real app needs: a place to see what is waiting for you, an inbox, emails when someone says hello, account controls, and an admin section for running it. Phase 1 builds that. Phase 2 makes joining, editing and finding easier. Phase 3 adds a map and the last pieces. Everything stays free, gated and invite-only on the preview.
+
+## 1. Ground rules for every card
+
+- **Free for artists and venues.** Nothing in the build charges anyone, and nothing in it rules out paid options or merch later (Mike, 2026-11-24: "It's intended to be free."; plan card requirement 5). Section 9 says how room is left.
+- **A feature needs a source.** Every feature below cites Mike's words, a Drive doc (Discovery, Technical Plan, Random Notes) or the Nov 1 spec (`SPEC.md`, which makes sections 2 to 4 of `research/design-patterns.md` binding). A feature with none is in section 4, "Not planned".
+- **Out of scope everywhere:** spending money, contacting venues or artists, opening the app to the public (project notes). The preview stays behind its key and stays invite-only unless an admin flips the switch on purpose.
+- **Same stack, same law.** One Cloudflare Worker, D1, server-rendered HTML, small vanilla JS, zero npm dependencies (SPEC section 1; Mike, 2026-11-01: "We won't do Wordpress." and Cloudflare "if possible"). No new package without the dependency bar in `~/.claude/CLAUDE.md`. The design tokens, type, copy voice (no dashes, no exclamation marks) and the security rules in SPEC carry over to every new screen.
+- **The gate.** `bash scripts/qa.sh` exits 0 before any card closes (run through the memory guard). A new page joins the Playwright and axe smoke at 1440 and 390. A new mutating route gets the tests SPEC section "Security requirements" lists.
+- **SPEC.md stays the source of truth for what is built.** Each card updates SPEC and README for what it changed.
+
+## 2. Where the preview stands
+
+Full detail in `docs/inventory.md`. In short: public browse, profiles, tours and passing-through alerts, hellos, invites, Turnstile, photos (D1 until R2 is on), reports, a preview gate and demo mode are built. Admin has reports, invites, photos and the signup switch (`/admin/settings`, built 2026-11-25). The gate last ran green on 2026-11-01 (145 tests, 107 page checks); it has not been rerun since the Turnstile key and the settings page landed. The repo has no GitHub remote yet (card "Put the Pocket Venues repo on GitHub (private)").
+
+## 3. Every feature of the full app, with its source
+
+Status: **built** (kept as is), **changes** (built, reworked in the phase named), **new** (phase named).
+
+### Accounts and joining
+
+| Feature | Status | Source |
+|---|---|---|
+| Email magic-link sign-in, sessions, 18+ checkbox, display name | built | SPEC "Accounts" |
+| Invite-only signup; invited members invite others; 5 invites each | built | Mike, 2026-11-01: "Invite only to start. And what id like to do is invited users can also invite users"; Random Notes: "We could make the platform invite only to help foster built in trust?" |
+| Turnstile on sign-in and invites | built | Mike, 2026-11-01: "Can you set up turnstile and R2?" |
+| Stepped onboarding: role choice, then one question per screen per path, skippable photo, live preview at the end, safety guide step | new, phase 2 | SPEC section 3 (design-patterns section 3 "Onboarding" is binding; the prototype deviated to one form); Random Notes: safety resources ("bring 1 or 2 other people", "do not send money") |
+| Account page: name, email shown, notification settings, blocked people, sign out of other devices, delete my account | new, phase 1 | SPEC "Accounts" (one account owns every profile; the dashboard manages them) and "Contact" (Block); Discovery "Not Doing": "sell user data" (people control what we hold) |
+
+### Profiles
+
+| Feature | Status | Source |
+|---|---|---|
+| Artist and venue profiles with every SPEC field, up to 5 of each per account, placeholder art, accent color, click-to-load tracks | built | SPEC "Artist profile", "Venue (host space) profile"; Discovery (one account, multiple profiles) |
+| Private street address, owner only | built | SPEC "Venue"; Discovery venue "Don't Want: strangers damaging property" |
+| Tabbed profile editor with a live preview, public link shown, photo edit on the photo | changes, phase 2 | SPEC section 3 ("one sectioned form per profile with a live card preview") |
+| Trust line on profiles: Email verified, Member since, Invited by | changes, phase 2 (Invited by is new) | SPEC "Accounts" (badges); Random Notes (invite-only for "built in trust"); Mike's invite ruling above |
+| Completeness on the owner's profile cards ("3 of 5 done") | changes, phase 2 (a checklist exists) | design-patterns section 3 "Account dashboard" (binding via SPEC) |
+| Medium on artist profiles (music by default; comedy, theatre, spoken word, other) and a filter for it | new, phase 3 | Technical Plan: Artists "Medium? (music, theatrical, standup...)", marked "is this too much for MVP?" (the full app is past the MVP) |
+
+### Finding each other
+
+| Feature | Status | Source |
+|---|---|---|
+| Browse artists and venues by place and radius, side filters, nearest first | built | SPEC "Browse / search"; Mike, 2026-11-24: "allows artists and small venues to find each other" |
+| Filter chips that scroll sideways, a filter sheet on phones with the result count on its button | changes, phase 2 | SPEC "Browse / search" (off-canvas filter sheet on mobile); design-patterns sections 3 and 4 (binding) |
+| Saved (heart) artists and venues, and a Saved list | new, phase 2 | design-patterns section 3 "Browse/search" and "Account dashboard" (binding; SPEC deferred it from the prototype only) |
+| Map view on browse, town-level circles, no exact points | new, phase 3 | design-patterns section 3 "Browse/search" and section 4 (binding; SPEC deferred it because of a map library and tile cost, so it is drawn in-house, section 7.3) |
+| Date presets on Passing through (This weekend, Next 30 days, Pick dates) | changes, phase 2 | SPEC "Passing through" (date window filter); design-patterns section 3 |
+
+### Contact (hellos)
+
+| Feature | Status | Source |
+|---|---|---|
+| Hello from one of your profiles, Accept reveals contact both ways, Not this time, Block, one open hello per pair, 10 a day | built | SPEC "Contact = connection requests"; Mike, 2026-11-01: "1. I like your approach" |
+| Hellos inbox with states, counts, unread dots and a page per hello | changes, phase 1 | SPEC "Contact" (Dashboard > Hellos with Accept / Not this time / Block) |
+| Email when someone says hello and when your hello is accepted, with a setting to turn each off | new, phase 1 | SPEC section 1 (send_email for the app's mail); Mike, 2026-11-01: email sending on pocketvenues.com "4. Yes"; Mike, 2026-11-24, the goal above (a hello nobody hears about does not connect anyone) |
+| Safety reminder and link in the hello composer | changes, phase 2 | design-patterns section 3 "Trust and safety" (binding); SPEC "Trust & safety" |
+
+### Touring ("passing through")
+
+| Feature | Status | Source |
+|---|---|---|
+| Tours with 2 to 30 stops, draw, the ask, needs; public Passing through page | built | Mike, 2026-11-01: "some artists may tour and be looking to gig as they pass through areas, so we may want a touring notification for venues." |
+| Venue alerts feed, per-artist mute, pause, daily email digest | built | same; SPEC "Passing through" |
+| Tour editor as three steps (route, dates per stop with a range picker, what you need) | changes, phase 2 | design-patterns section 3 "Passing through post" (binding) |
+| Alert settings gathered on the notification settings screen | changes, phase 1 | SPEC "Venue" (alerts on/off, radius, genres, pause) |
+
+### Trust and safety
+
+| Feature | Status | Source |
+|---|---|---|
+| Report on every profile, tour and hello, 5 reasons, snapshot kept | built | SPEC "Trust & safety" |
+| `/safety`, `/faq`, `/about`; 18+ accounts; all-ages flags | built | SPEC "Trust & safety"; Random Notes (safety resources) |
+| Suspend and restore a member, with a reason, logged | new, phase 1 | Discovery Open Questions, safety: "preventing stalking and violence, handling inappropriate submissions"; Random Notes: safety "appears to be a struggle for many (arguably all?) platforms" |
+| Admin action log (who hid, suspended, dismissed or changed what, and why) | new, phase 1 | SPEC "Trust & safety" (report log, snapshots) and the settings log built 2026-11-25; Discovery safety question above |
+
+### Admin section
+
+| Feature | Status | Source |
+|---|---|---|
+| Admin home listing every admin page with counts | new, phase 1 | Mike, 2026-11-24: "It obviously needs an admin section that allows us to change settings (like swap from invite only to self signup)." |
+| Signup switch, invite-only or open | built; screen changes, phase 1 | same |
+| More settings: invites per member, the default "near" place, use the visitor's location | new, phase 1 | same; SPEC section 1 and "Invites" (`INVITES_PER_MEMBER`, default near, `request.cf`) |
+| Members list and member page | new, phase 1 | same; SPEC "Invites" (admin sees who invited whom) |
+| Reports queue with open and resolved tabs | changes, phase 1 | SPEC "Trust & safety" (`/admin/reports`) |
+| Invites admin, photos admin | built | SPEC "Invites", "Photos in R2" |
+| Email log, and a test email to the admin's own address | new, phase 1 | SPEC section 1 (demo mode logs mail to `email_log`); Mike, 2026-11-01, email sending "4. Yes" (real sending has never been tried, inventory "Repo and deploy") |
+
+### Platform
+
+| Feature | Status | Source |
+|---|---|---|
+| Signed-in navigation: bottom tabs on phones, a menu on desktop | new, phase 1 | Mike, 2026-11-24: "There should be quite a bit there" (the new signed-in pages need a home); design-patterns section 4 (design at 390 first) |
+| Dashboard that leads with what needs you | changes, phase 1 | SPEC "Accounts" (dashboard manages all profiles); design-patterns section 3 "Account dashboard" |
+| Empty states that say what happened, why and what next, with one button | changes, phase 2 | design-patterns section 3 "Empty states" (binding) |
+| Photos in R2 | built in code; waits on Mike turning R2 on | Mike, 2026-11-01; card "Move Pocket Venues photos to R2" |
+| Preview gate, demo mode, noindex | built | SPEC section 1 |
+| Daily cron for cleanup and the digest | built | SPEC "Accounts", "Passing through" |
+
+## 4. Not planned
+
+Each was raised somewhere. None is built in this project. The reason is stated so a later decision starts from it.
+
+| Idea | Where it came from | Why not |
+|---|---|---|
+| Chat or message threads | design-patterns section 3 | Discovery "Out of Scope": messaging. Mike approved the hello model (2026-11-01). After Accept, people talk off the platform. |
+| Booking, payments, ticketing, commission | Side Door's model | Discovery "Out of Scope" and "Not Doing": "take commission on shows". Payments were Side Door's failure (product-research section 1.1). |
+| Reviews or "I'd host again" | product-research section 5.5 | Discovery "Out of Scope": reviews. |
+| Phone verification | SPEC "flagged for launch" | Mike, 2026-11-01: "This is something we'll add as we get rolling but not yet." SMS costs money, which is out of scope. |
+| Identity checks, background checks, a "trusted host" badge | Random Notes; product-research 4.6 and 5 | Costs money or needs reviews (not planned). Invite-only plus "Invited by" is the trust signal for now. |
+| Audience features and public event listings | Discovery "Secondary users" and "Out of Scope (maybe future)" | Discovery marks them future. Public listings with an address carry the music-licensing exposure in product-research 4.2. |
+| A native phone app | Discovery "Out of Scope (maybe future)" | The web app is built phone-first instead. |
+| Venue verification or vetting | Discovery "Out of Scope (maybe future)" | Future in Discovery; needs staff time or money. |
+| Song submissions and a "discover" section | Discovery Open Questions | An open question with no answer. |
+| Availability calendars (weekly hosting days, blocked dates) | research/full-app-screens.md section 6 | No source in Mike's words, the Drive docs or SPEC. Tours and the hello's date window cover dates. The tour editor borrows the range picker. |
+| Bulk Accept on hellos | full-app-screens.md section 2 | No source, and accepting in bulk reveals contact details in bulk. |
+| Expiry countdown on hellos, reply-by date on tours | full-app-screens.md section 2; product-research 3 | No source; README records reply-by dates as left out. |
+| Host controls on who may say hello; hiding from search while still taking hellos | product-research 5.3 and 5 | No source in Mike's words, the Drive docs or SPEC. Hide, Block and Not this time already exist. |
+| Keyword and link filters on free text | product-research 5.12 | No source; reports and suspension cover it at this size. |
+| Terms of service and privacy pages | product-research 4.4 | Need a lawyer (money). Needed before the app opens to the public, which is out of scope. The FAQ keeps its "directory, not a party to any event" line. |
+| Dark theme | design-patterns section 4 | It says "later, not at launch". |
+| Changing a member's email, making someone an admin from the screen | none | No source. Admin stays a database flag. |
+
+## 5. Page list
+
+New pages are marked **new**; reworked pages **changes**; the rest are built and kept. Phase in brackets.
+
+**Public**
+- `/` home, `/artists`, `/venues`, `/passing-through` (changes [2]: chips, filter sheet, date presets, hearts; map toggle [3])
+- `/a/:slug` artist, `/v/:slug` venue (changes [2]: trust line, sticky "Say hello" bar on phones, heart)
+- `/t/:id` tour
+- `/about`, `/safety`, `/faq`, `/signin`, `/auth/verify`, `/join?code=`, 404, the 401 preview page
+
+**Joining**
+- `/welcome` role choice (changes [2])
+- `/welcome/artist/:step`, `/welcome/venue/:step`, `/welcome/done` (**new** [2])
+
+**Signed in**
+- Signed-in navigation on every page (**new** [1])
+- `/dashboard` (changes [1])
+- `/dashboard/hellos` inbox with tabs (changes [1]); `/dashboard/hellos/:id` one hello (**new** [1]); `/hello/new` composer (changes [2])
+- `/dashboard/alerts` (changes [1]: a set-up card when alerts are off)
+- `/dashboard/artists/new`, `/:id/edit`, `/dashboard/venues/new`, `/:id/edit` (changes [2]: tabbed editor)
+- `/dashboard/tours/new`, `/:id/edit` (changes [2]: three steps)
+- `/invites` (changes [1]: states the 30-day expiry beside the copy button)
+- `/account` (**new** [1]); `/account/notifications` (**new** [1]); `/account/blocked` (**new** [1]); `/account/delete` (**new** [1])
+- `/saved` (**new** [2])
+
+**Admin**
+- `/admin` home (**new** [1])
+- `/admin/members`, `/admin/members/:id` (**new** [1])
+- `/admin/settings` (changes [1])
+- `/admin/reports` (changes [1]); `/admin/invites`, `/admin/photos` (kept, join the admin home)
+- `/admin/email` (**new** [1])
+- `/admin/log` (**new** [1])
+
+## 6. The UI and UX decision for each screen
+
+Sample screens are in `research/shots-full-app/<stem>-desktop.png` and `-mobile.png` (signed-in and admin) and `research/shots/<stem>-*.png` (public, gitignored, on this machine). Each decision names the screen it follows and why.
+
+### 6.1 Signed-in navigation [phase 1]
+- **Decision.** Signed-in phones get a bottom tab bar with five tabs: Home (dashboard), Find, Hellos, Alerts, Me. Each tab has an icon and a label, the current one in a pill, and a count badge on Hellos and Alerts. Alerts shows only when the member has a venue; with none, the bar has four tabs. Desktop keeps the current header and adds the same links plus a "Me" menu (Account, Invites, Saved, Admin for admins, Sign out; each link appears once its page exists). Visitors who are not signed in keep today's header and menu.
+- **Follows** `github-app-dashboard-home` and `circle-app-inbox-notifications` (floating tab bar, pill on the current tab, counts) and `calcom-app-inbox-bookings-list` (four tabs, More last).
+- **Why.** Phase 1 adds five signed-in pages. A bottom bar keeps the two daily jobs, answering hellos and alerts, one tap away on a phone, which design-patterns section 4 makes the first target. No floating add button: there is no single create action people repeat.
+
+### 6.2 Dashboard [phase 1]
+- **Decision.** Top to bottom: "Waiting for you" (up to three pending hellos, each with Accept and Not this time on the row, then "See all hellos"); a tile row with counts (new touring alerts, invites left); a welcome card with up to four next steps shown only until each is done (make a profile, add a photo, add a track or turn on alerts, invite someone); then the profile chips and profile cards as today. No charts, no metrics.
+- **Follows** `calcom-home-dashboard` (inline Confirm and Reject on the next items), `calendly-app-dashboard-today` (a today-first list), `shopify-app-dashboard-home` (a few tiles with counts), `wordpress-playground-dashboard` (next steps stacked into one column on a phone). Avoids `eventbrite-app-dashboard-sales` (money charts).
+- **Why.** The only things that need a member are hellos and alerts, so they lead. Accepting inline is safe because Accept already only reveals contact to that one person.
+
+### 6.3 Hellos inbox [phase 1]
+- **Decision.** Tabs with counts: Waiting, Accepted, Sent, Closed (Not this time and Withdrawn). Each row: the other profile's art, name, an Artist or Venue chip, one line of the note, age ("2 days"), a colored status line (Waiting, Accepted, Not this time, Withdrawn) and a dot until opened. A row opens `/dashboard/hellos/:id`: the full note, the date window, the sender's profile card, Accept as the primary button, Not this time beside it, and a "More" menu with Report and then Block, in red, last. Accepted hellos show the contact reveal and the safety link there. No bulk actions.
+- **Follows** `peerspace-app-inbox-requests` (status line per row, the best fit for Waiting and Accepted), `meetup-app-inbox-messages` (dot, one-line preview, time), `circle-app-inbox-notifications` (pills with counts), `calcom-bookings-requests` (tabs by state), `calcom-app-inbox-bookings-list` (the risky action last and red). Avoids `wordpress-playground-inbox-comments-queue` (seven links per row).
+- **Why.** Today Hellos is one long list with buttons on every row. States as tabs and a page per hello make a busy inbox readable on a phone and keep Block away from a mis-tap.
+
+### 6.4 Hello composer [phase 2]
+- **Decision.** Keep the form. Add the line "Keep contact on Pocket Venues until you are comfortable. Read the safety guide." with a link, and show the profile being written to as a small card at the top.
+- **Follows** `meetup-app-profile-view` (one big contact button leading here) and design-patterns section 3 "Trust and safety".
+
+### 6.5 Touring alerts feed [phase 1, small]
+- **Decision.** Keep the weekly groups and the Interested and Not this time buttons. When a member has a venue with alerts off, show a dismissible card at the top of the feed, "Get told when artists pass near you", with one button to the settings. The digest email subject is one plain sentence ("2 artists are passing near The Back Room this week").
+- **Follows** `github-app-inbox` (the set-up card inside the inbox) and `songkick-app-notifications-alert` (a one-sentence alert).
+
+### 6.6 Notification settings [phase 1]
+- **Decision.** One screen, `/account/notifications`, as titled toggles with one sentence each: "Email me when someone says hello", "Email me when someone accepts my hello", "Send my touring alerts digest". Under it, one block per venue with touring alerts on or off, radius, genres and pause (the same controls as the venue editor, saved the same way).
+- **Follows** `ghost-notifications-staff` (toggle plus a sentence). Rejects `calcom-notification-preferences` (an event by channel grid): there is one channel, email, so a grid adds nothing.
+
+### 6.7 Account [phase 1]
+- **Decision.** A flat list of rows, each opening one screen: Name, Email (shown greyed with "Write to us to change it"), Notifications, Blocked people (with Unblock), Sign out of other devices, Delete my account. Delete is its own page that says what goes and what stays, and asks the member to type DELETE.
+- **Follows** `mighty-personal-settings` (a settings hub list), `wordpress-playground-profile-edit` (a locked field clearly greyed). Avoids `wordpress-profile-edit` (one long page).
+
+### 6.8 Invites [phase 1, small]
+- **Decision.** Keep the page. Beside the copy button, state "This link works once and expires on <date>".
+- **Follows** `calcom-admin-invite-member` ("Copy invite link (expires after 7 days)").
+
+### 6.9 Profile editors [phase 2]
+- **Decision.** One editor with tabs. Artist: Basics (name, town, photo, genres, bio), Music (lineup, set length, originals, tracks, medium in phase 3), Shows (pay, needs, travel radius, all ages), Contact. Venue: Basics, The space (type, capacity, sound, offers, accessibility, private address), Shows (formats, pay, genres, all ages), Contact, Touring alerts. Each tab saves on its own. The live card preview sits to the right on desktop and behind a "Preview" button on phones. The public link (`pocketvenues.com/a/<slug>`) shows under the name as it is typed. Photo is changed with an Edit pill on the photo itself. On the owner's own profile page, each section has an "Edit" link to its tab.
+- **Follows** `ghost-profile-edit` (tabs in one editor), `calcom-profile-settings` (public URL while typing), `github-profile-edit` (edit on the photo), `hipcamp-app-profile-view` (edit one part at a time). Avoids `wordpress-profile-edit` and `wordpress-playground-profile-edit` (length).
+- **Why.** The current single form is long on a phone. Tabs keep each save small and match the onboarding steps.
+
+### 6.10 Onboarding [phase 2]
+- **Decision.** `/welcome` keeps the 18+ checkbox and name, then asks "What brings you here?" as a radio list of three cards: I play, I host, Both. Then one question per screen in a centered card with progress dots and Back and Continue. Artist: name and town; genres as tap-to-pick chips; one track link or Skip; photo or Skip ("We'll make you a placeholder"); preview and publish. Venue: name and town; type and capacity; sound and what you offer; photo or Skip; preview and publish. Before publish, a short safety step: four lines from `/safety` and a checkbox. Then a "You're in" screen with three next things (look around, invite someone, set up alerts). "Both" leads into the second path after the first publishes.
+- **Follows** `calcom-onboarding-plan` (role as a radio list), `calcom-onboarding-details` (one step per card, preview beside it), `bandsintown-app-onboarding-follow-artists` (pick genres by tapping), `meetup-app-onboarding-welcome` (a clear "you're in" screen with next steps). Avoids `mighty-onboarding-signup-c` (passwords, social logins).
+- **Why.** design-patterns section 3, binding through SPEC, asked for this and the prototype deferred it. A new member reaches a live profile without facing the full editor.
+
+### 6.11 Browse, search and Passing through [phase 2; map phase 3]
+- **Decision.** A one-line search summary ("Venues near Burlington, VT · 50 mi") opens the search editor. Under it, chips that scroll sideways for the common filters (genre, venue type or lineup, all ages, offers a bed), filled when set. "Filters" opens a bottom sheet on phones with large option groups and a button that states the count ("Show 12 venues"); desktop keeps the side form. Passing through gets date pills first: This weekend, Next 30 days, Pick dates. Cards get a heart (signed in only). In phase 3 a floating "Map" pill switches to the map on phones; desktop shows list left and map right above 900 px.
+- **Follows** `hipcamp-app-search-map-filters` (summary line opens the editor, chips under it), `hipcamp-app-search-filters` (a sheet with a count on its button), `songkick-app-search-filters` and `etsy-app-search-orders-filter` (sideways chips filled when set), `meetup-app-search-events` (date pills first, a floating Map switch), `calcom-bookings-filter` (presets before a custom range), `airbnb-page2` (list and map side by side, heart on the card). Avoids `wordpress-playground-admin-users-search-filter` (stacked control rows).
+- **Why.** Filters work today but need a scroll past the form on a phone. The sheet with a count tells people before they tap whether anything matches.
+
+### 6.12 Artist and venue profiles [phase 2]
+- **Decision.** Keep the layouts. Add the trust line under the name: "Email verified · Member since Nov 2026 · Invited by <name>" (the inviter's display name, never their email; founders show nothing). Add a sticky bottom bar on phones with "Say hello" and the heart. Venue pages keep the town-only line.
+- **Follows** `hipcamp-listing` (sticky bottom action bar), `meetup-app-profile-view` (one big contact button), `hipcamp-app-profile-view` (small facts under the name).
+
+### 6.13 Tour editor [phase 2]
+- **Decision.** Three steps: the route (add stops as town chips in order), dates for each stop (a calendar where a range shows as one pill and a Done button that says "Set Nov 14 to 16"), then what you need and the ask. The tour page keeps its route.
+- **Follows** design-patterns section 3 "Passing through post" (binding), `hipcamp-app-availability-calendar` (range as one pill, a confirm button that states the result). Avoids `airbnb-app-availability-host-calendar` (prices in cells).
+
+### 6.14 Saved [phase 2]
+- **Decision.** `/saved` with two tabs, Artists and Spaces, each a list of the same cards as browse. A heart on any card or profile adds or removes. Saving is private: nobody is told.
+- **Follows** `github-app-dashboard-home` (Favorites as a plain list).
+
+### 6.15 Empty states [phase 2]
+- **Decision.** Every list that can be empty says what happened, why and what next, with one button, on a sand band. Examples: "No venues within 25 miles yet. Try 100 miles." and "No hellos waiting. Hellos people send you show up here."
+- **Follows** design-patterns section 3 "Empty states" (binding).
+
+### 6.16 Admin home [phase 1]
+- **Decision.** `/admin` is a plain list of rows with a count on each: Members (total), Reports (open), Invites (waiting), Photos (in D1), Email log (last 24 hours), Settings, Action log. The admin nav on every admin page becomes a link back to this list plus the page title.
+- **Follows** `mighty-admin-settings` (admin entry as a plain list).
+
+### 6.17 Admin settings [phase 1]
+- **Decision.** Signup is its own section at the top. It shows the current mode as a pill ("Invite-only"). Opening signup sits behind a disclosure, "Let anyone make an account", which leads to a confirm page saying what changes: anyone with an email address can make an account, existing invites keep working, and it can be switched back at any time. Going back to invite-only needs no confirm. Below it, each other setting is a titled row with one sentence and its control: invites per member (0 to 20), the default "near" place (place autocomplete), and "Start searches near the visitor" (on or off). The history list under each shows who changed what and when.
+- **Follows** `mighty-admin-privacy-access` (the join question with the current state as a pill, the risky option behind a disclosure), `calcom-admin-team-settings` (titled switches with a sentence). Avoids `wordpress-admin-general-settings` and `wordpress-playground-admin-membership` (a bare checkbox among timezone fields).
+
+### 6.18 Members [phase 1]
+- **Decision.** `/admin/members`: one search box (name or email) and three filter chips (All, Suspended, Admins). Desktop table: name, email, joined, last seen, profiles, invited by, status. On phones the columns drop to name, status and a chevron. `/admin/members/:id`: who they are, who invited them and whom they invited, their profiles with links, their reports, and the actions: Pause inviting, Pause inviting for their whole branch, Suspend (needs a reason, then a confirm page), Restore.
+- **Follows** `mighty-admin-members-list` (member table with joined and last active), `wordpress-playground-admin-users-search-filter` (columns drop away on a phone, the row keeps the name), `mighty-admin-invite-requests` (status as a column).
+
+### 6.19 Reports [phase 1]
+- **Decision.** Tabs Open and Resolved. Each report shows the reason with its one-line gloss, who reported, when, and the snapshot. Actions sit in one menu: Hide this profile, Hide the sender, Suspend the member, Dismiss. Every action asks for a short note and lands in the action log; resolved reports show what was done and by whom.
+- **Follows** `mastodon-moderation-report` (reasons with a gloss) and `calcom-app-inbox-bookings-list` (one menu, the risky action last).
+
+### 6.20 Email log [phase 1]
+- **Decision.** `/admin/email`: the last 100 emails sent or, in demo mode, logged: when, kind (sign-in, invite, hello, accepted, digest, test), the recipient with the middle of the address hidden, and whether it sent. A "Send a test email to me" button sends one fixed message to the signed-in admin's own address, even in demo mode, so real sending can be proven without writing to anyone else.
+- **Follows** `squarespace-app-admin-alerts` (title, one sentence, time per row).
+
+### 6.21 Action log [phase 1]
+- **Decision.** `/admin/log`: every admin action (setting changed, profile hidden, sender hidden, member suspended or restored, inviting paused, report dismissed) with who, when, what and the note. Read only.
+- **Follows** the settings history built on 2026-11-25 (same rows, one list).
+
+### 6.22 Public pages kept as built
+Home, `/about`, `/safety`, `/faq`, sign-in, verify, join, 404 and the preview page stay as built (design-patterns sections 2 to 4). Phase 2's empty-state pass and phase 3's final design review touch them only for consistency.
+
+## 7. Admin section and its settings
+
+### 7.1 Who is an admin
+`users.is_admin`, set in the database, as today. The screens never grant it (section 4). Admins skip invite limits (SPEC).
+
+### 7.2 Settings (all in the `settings` table, every change in `settings_log`)
+
+| Key | Control | Default when no row | Fails closed to | Source |
+|---|---|---|---|---|
+| `invite_only` | Invite-only or Open (confirm to open) | `INVITE_ONLY` var, "true" | invite-only | built 2026-11-25; Mike, 2026-11-24 |
+| `invites_per_member` | number 0 to 20 | `INVITES_PER_MEMBER` var, 5 | the var's value; 0 means members cannot invite (admins still can) | SPEC "Invites"; Mike, 2026-11-01 (members invite) |
+| `default_place` | place autocomplete | `DEFAULT_PLACE` var, "Burlington, VT" | the var's value | SPEC section 1 |
+| `use_visitor_location` | on or off | `USE_CF_GEO` var, off | off | SPEC section 1 (`request.cf`) |
+
+Each new setting is one more entry in `SETTING_DEFS` (`src/lib/settings.js`), so the page renders it. Caps on hellos, reports, photos and profiles stay code constants: changing them is rare and a bad value could open abuse.
+
+### 7.3 Moderation
+Suspending a member: their sessions end, sign-in answers like any unknown address, their profiles and tours leave every public page, search and alert, their open hellos close, their waiting invites stop working, and `can_invite` goes to 0. Nothing is deleted. Restoring reverses the visibility and sign-in parts; inviting stays paused until an admin allows it. Every step writes the action log.
+
+## 8. Data model changes
+
+New migrations, one per card that needs one. Each takes the next free number (from `0005`) in the order the cards land, so the names below carry `NNNN`. Nothing drops a table or a column. Every migration runs on the preview database only after `qa.sh` is green.
+
+| Migration | Card (phase) | Changes |
+|---|---|---|
+| `NNNN_hello_seen.sql` | Hellos inbox (1) | `hellos.seen_at` (recipient opened it), `hellos.sender_seen_at` (sender saw the answer); index on `(to_user_id, seen_at)` |
+| `NNNN_notifications.sql` | Email notices (1) | `users.email_hellos` (1), `users.email_accepts` (1), `users.email_digest` (1); `email_log` already has `kind` and `mode`, so the new kinds `hello` and `accepted` need no column |
+| `NNNN_last_seen.sql` | Admin home and members (1) | `users.last_seen_at`, set at most once an hour per member |
+| `NNNN_suspend.sql` | Suspend (1) | `users.suspended_at`, `users.suspended_reason`, `users.suspended_by`; table `admin_log` (id, admin_user_id, action, target_type, target_id, note, created_at) |
+| `NNNN_account_delete.sql` | Account page (1) | `users.deleted_at`. Delete is a scrub, not a row delete: the email becomes `deleted-<id>@invalid`, the name is cleared, sessions and photos are deleted, profiles go through the existing profile delete (which closes hellos and keeps the rows), and hello and report rows stay, because `hellos.from_user_id` cascades on a real user delete and SPEC says hellos are never deleted |
+| `NNNN_saves.sql` | Saved (2) | table `saves` (user_id, target_type, target_id, created_at; primary key on all three but the date) |
+| `NNNN_onboarding.sql` | Onboarding (2) | `users.onboarded_at`; draft profiles use the existing `status` with a new value `draft`, shown only to the owner |
+| `NNNN_medium.sql` | Medium (3) | `artists.medium` TEXT NOT NULL DEFAULT 'music' (music, comedy, theatre, spoken_word, other) |
+
+Settings in section 7.2 need no migration (key and value rows). The map needs no table: it draws `places` lat and lng over a US outline SVG generated once by a script from the Census cartographic boundary file (public domain, in the repo as data, not a package).
+
+## 9. Room for paid options or merch later (nothing built)
+
+- No price, plan or payment field anywhere, and no copy that promises "free forever". The home page line "Free for everyone" stays true for what exists.
+- Anything paid later would be a new table of entitlements per user or profile, read the way `settings` is read. Nothing in phases 1 to 3 assumes every member is the same, other than the caps, which are constants in one place (`src/lib/options.js` and the route files).
+- Merch would be a link on an artist profile. The embed allowlist and the link rules (`rel="nofollow ugc noopener"`) already cover a new link field.
+- The Discovery doc's "Not Doing" list stays binding for any paid idea: no fees to browse, no commission on shows, no selling data, no "free to play, pay to win".
+
+## 10. Build phases
+
+Dates are targets for a lower-priority side project; the two-week Dox check reads where it has stalled and does not set the pace. The plan ends on **2027-02-26**, the delivery date already on "Full Pocket Venues app delivered on the private preview".
+
+### Phase 1: the signed-in core and the admin section (filed now, target 2026-12-23)
+
+| # | Card | Tier | After |
+|---|---|---|---|
+| 1.1 | Pocket Venues: rerun the full gate and fix stale docs | reasoning | none |
+| 1.2 | Pocket Venues: signed-in navigation (phone tab bar, desktop menu) | reasoning | 1.1 |
+| 1.3 | Pocket Venues: dashboard leads with what needs you | reasoning | 1.2 |
+| 1.4 | Pocket Venues: hellos inbox with states, unread dots and a page per hello | reasoning | 1.2 |
+| 1.5 | Pocket Venues: email notices for hellos and the notification settings screen | standard | 1.4 |
+| 1.6 | Pocket Venues: admin home and members pages | reasoning | 1.1 |
+| 1.7 | Pocket Venues: suspend and restore a member, with an admin action log | standard | 1.6 |
+| 1.8 | Pocket Venues: admin settings screen and three more settings | reasoning | 1.6 |
+| 1.9 | Pocket Venues: admin reports queue and email log | reasoning | 1.7 |
+| 1.10 | Pocket Venues: account page, blocked people and delete my account | standard | 1.5 |
+| P2 | Plan and file Pocket Venues phase 2 build cards | standard | 1.1 to 1.10 |
+| P3 | Plan and file Pocket Venues phase 3 build cards | standard | P2, then the phase 2 cards |
+
+Card links are in section 11.
+
+### Phase 2: joining, editing and finding (cards filed by P2, target 2027-02-05)
+- Stepped onboarding with the safety step and "You're in" (6.10; the onboarding migration)
+- Tabbed profile editors with the live preview and edit on the photo (6.9)
+- Trust line with Invited by, completeness on profile cards, sticky Say hello bar (6.12)
+- Saved hearts and the Saved page (6.14; the saves migration)
+- Search summary, chips, filter sheet with count, Passing through date pills (6.11)
+- Tour editor in three steps with the range picker (6.13)
+- Hello composer safety line (6.4) and the empty-state pass (6.15)
+
+### Phase 3: the map and the last pieces (cards filed by P3, target 2027-02-24)
+- US outline SVG built from Census data by a script, and the map view on browse with town-level circles (6.11; section 8)
+- Medium on artist profiles and its filter (the medium migration)
+- Final pass: full `qa.sh`, a design review of every screen at 1440 and 390 against design-patterns sections 2 to 4, SPEC and README brought up to date, the preview redeployed with migrations applied, still gated and invite-only
+
+## 11. Filed cards
+
+Filled in when the cards were filed (2026-11-25). Each card carries what, why, done when, its tier tag, `repo:pocket-venues` and the plan link, and each blocks "Full Pocket Venues app delivered on the private preview".
+
+| # | Card | Target |
+|---|---|---|
+| 1.1 | [Rerun the full gate and fix stale docs](https://citadel.becomeindelible.com/tasks/1f5fb7d2-3cef-4b1d-a64f-2d7ed11d4e65) | Dec 2 |
+| 1.2 | [Signed-in navigation with a phone tab bar and a desktop menu](https://citadel.becomeindelible.com/tasks/90da6ff5-e8ab-450d-923a-76dbdb936814) | Dec 7 |
+| 1.3 | [Dashboard that leads with what needs you](https://citadel.becomeindelible.com/tasks/b92d04d3-cd34-4e63-810e-faa1836aaa22) | Dec 11 |
+| 1.4 | [Hellos inbox with states, unread dots and a page per hello](https://citadel.becomeindelible.com/tasks/edf7146d-1ac5-455b-86bf-8234a09012a2) | Dec 14 |
+| 1.5 | [Email notices for hellos and the notification settings screen](https://citadel.becomeindelible.com/tasks/00fcbb2d-cbda-404f-a4dc-e71c7fea9ac0) | Dec 18 |
+| 1.6 | [Admin home and members pages](https://citadel.becomeindelible.com/tasks/4f901a49-6697-43ac-b1f7-b36f5a0ceb45) | Dec 11 |
+| 1.7 | [Suspend and restore a member, with an admin action log](https://citadel.becomeindelible.com/tasks/2b3ca6d5-7db4-4ec4-9ce6-6b4835280851) | Dec 16 |
+| 1.8 | [Admin settings screen and three more settings](https://citadel.becomeindelible.com/tasks/af32b5f5-9fe2-48b5-a993-7477fa344675) | Dec 14 |
+| 1.9 | [Admin reports queue and email log](https://citadel.becomeindelible.com/tasks/1bfb1b5a-14b4-43c3-94a0-1bd9ef473579) | Dec 18 |
+| 1.10 | [Account page, blocked people and delete my account](https://citadel.becomeindelible.com/tasks/03154cce-5262-41b4-9458-e41403eebda6) | Dec 21 |
+| P2 | [Plan and file Pocket Venues phase 2 build cards](https://citadel.becomeindelible.com/tasks/340071da-55ff-44de-b21b-733e004753de) | Jan 4, 2027 |
+| P3 | [Plan and file Pocket Venues phase 3 build cards](https://citadel.becomeindelible.com/tasks/e33588e7-952a-4b9c-b407-aec0e6e93f0a) | Feb 8, 2027 |
+
+The delivery card, [Full Pocket Venues app delivered on the private preview](https://citadel.becomeindelible.com/tasks/64f8bc03-f3e6-48ce-96af-d8ff1c8f5ef1), is blocked by all twelve and keeps its 2027-02-26 date, which is this plan's end date. All cards are filed on the project, whose dependencies only set order.

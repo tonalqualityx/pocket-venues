@@ -169,5 +169,6 @@ https://citadel.becomeindelible.com/tasks/26f87dfc-ac93-4c5d-8965-cf12b94e48d6).
 | USPTO search for the name | research/product-research.md s6 | a page emailed to Mike |
 | Move photos to R2 (after Mike turns R2 on) | README "R2 photos" | R2 bucket, deploy config |
 | Write the full-app plan and file build cards | `docs/inventory.md`, `research/full-app-screens.md` | `docs/full-app-plan.md`, build cards |
+| Phase 1 build cards (ten) and the phase 2 and 3 planning cards | `docs/full-app-plan.md` (card list in section 11) | the app, as each card says |
 | Email Mike the plan as a page | `docs/full-app-plan.md` | a page emailed to Mike |
 | Full app delivered on the private preview | `docs/full-app-plan.md` | the app |
