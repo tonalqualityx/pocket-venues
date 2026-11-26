@@ -175,7 +175,8 @@ export async function helloListPage(ctx) {
   const tab = ctx.url.searchParams.get("tab") === "sent" ? "sent" : "received";
   const r = await ctx.env.DB.prepare(
     `SELECT h.*, ${NAME_SQL("from")} AS from_name, ${SLUG_SQL("from")} AS from_slug, ${PLACE_SQL("from")} AS from_place, ${DEMO_SQL("from")} AS from_demo,
-            ${NAME_SQL("to")} AS to_name, ${SLUG_SQL("to")} AS to_slug, ${PLACE_SQL("to")} AS to_place, ${DEMO_SQL("to")} AS to_demo
+            ${NAME_SQL("to")} AS to_name, ${SLUG_SQL("to")} AS to_slug, ${PLACE_SQL("to")} AS to_place, ${DEMO_SQL("to")} AS to_demo,
+            (SELECT suspended_at IS NOT NULL FROM users WHERE id = ${tab === "sent" ? "h.to_user_id" : "h.from_user_id"}) AS other_suspended
      FROM hellos h WHERE ${tab === "sent" ? "h.from_user_id = ?1" : "h.to_user_id = ?1 AND h.status != 'withdrawn'"}
      ORDER BY (h.status = 'pending') DESC, h.created_at DESC LIMIT 100`
   ).bind(ctx.user.id).all();
@@ -190,7 +191,8 @@ export async function helloListPage(ctx) {
     let contact = null;
     let mineContact = null;
     const other = tab === "sent" ? h.to_user_id : h.from_user_id;
-    const closed = iBlocked.has(other) || blockedMe.has(other) ? (iBlocked.has(other) ? "me" : "them") : null;
+    // A suspended member's connections read as no longer active, and their contact details are hidden, until an admin restores them.
+    const closed = iBlocked.has(other) ? "me" : blockedMe.has(other) || h.other_suspended ? "them" : null;
     if (h.status === "accepted" && !closed) {
       // Only parties to an accepted hello ever reach this branch (query is scoped to the viewer).
       if (tab === "received") (contact = await contactOf(ctx.env, h.from_type, h.from_id)), (mineContact = await contactOf(ctx.env, h.to_type, h.to_id));

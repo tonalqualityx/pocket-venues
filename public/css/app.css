@@ -618,6 +618,11 @@ select.sp-input { cursor: pointer; }
 .facts dt { min-width: 96px; color: var(--ink-2); font-weight: 600; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.pre-wrap { white-space: pre-wrap; }
+.log-list { list-style: none; margin: 16px 0 0; padding: 0; }
+.log-row { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; margin-bottom: 10px; overflow-wrap: anywhere; }
+.log-row p + p { margin-top: 4px; }
+.log-note { white-space: pre-wrap; color: var(--ink); border-left: 3px solid var(--line); padding-left: 10px; }
 @media (max-width: 640px) {
   .member-table .col-extra { display: none; }
   .member-table .col-chev { display: table-cell; width: 32px; text-align: right; color: var(--ink-2); }

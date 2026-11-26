@@ -21,7 +21,7 @@ export async function loadSession(env, request) {
   const hash = await sha256Hex(tok);
   const row = await env.DB.prepare(
     `SELECT s.id AS session_id, s.csrf, s.expires_at, u.id, u.email, u.display_name, u.role_pref, u.is_admin, u.can_invite, u.adult_confirmed_at, u.verified_at, u.created_at, u.last_seen_at
-     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`
+     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.suspended_at IS NULL`
   ).bind(hash).first();
   if (!row || row.expires_at < nowIso()) return null;
   const { session_id, csrf, expires_at, ...user } = row;
@@ -113,11 +113,14 @@ export async function signinAllowed(env, request, email) {
  * Demo mode answers every address the same way. An admin address without DEMO_SHOW_ADMIN_LINK gets a decoy:
  * a link that looks live but can never sign anyone in, so the response does not reveal who is an admin.
  */
-export async function createLoginLink(env, request, email, next, { inviteId = null, unknown = false, waitUntil = null } = {}) {
+export async function createLoginLink(env, request, email, next, { inviteId = null, unknown = false, decoyLink = false, waitUntil = null } = {}) {
   const demo = String(env.DEMO_MODE) === "true";
   if (demo) waitUntil = null; // demo mode sends nothing, so there is nothing to wait for: keep its log rows in step with the response
-  let decoy = unknown ? 1 : 0;
-  if (demo && !unknown) {
+  // decoyLink: an address that must not sign in but must look like any other (a suspended member while signup is open).
+  // Outside demo mode that is exactly the unknown-address road; in demo mode it is a link that looks live and never signs anyone in.
+  if (decoyLink && !demo) unknown = true;
+  let decoy = unknown || decoyLink ? 1 : 0;
+  if (demo && !unknown && !decoyLink) {
     const u = await env.DB.prepare(`SELECT is_admin FROM users WHERE email = ?`).bind(email).first();
     decoy = u?.is_admin && String(env.DEMO_SHOW_ADMIN_LINK) !== "true" ? 1 : 0;
   }

@@ -113,10 +113,21 @@ export async function signinPost(ctx) {
     return page(ctx, { title: "Too many tries", status: 429, noindex: true, body: html`<section class="wrap auth-wrap"><div class="auth-card"><h1 class="h2">Too many tries</h1><p>We have sent a few links to this address or network already. Please wait about 15 minutes, then try again. The newest link we sent still works.</p></div></section>` });
   }
 
+  // A suspended member is answered exactly like an address with no account, and never gets a working link. Invite-only: the
+  // no-invite answer. Open signup: the "check your email" answer (in demo mode, with a decoy link like the one a stranger gets).
+  const member = await ctx.env.DB.prepare(`SELECT suspended_at FROM users WHERE email = ?`).bind(email).first();
+  if (member?.suspended_at) {
+    if (inviteOnly(ctx.env, ctx.settings)) {
+      await createLoginLink(ctx.env, ctx.request, email, next, { unknown: true, waitUntil: waitUntilOf(ctx) });
+      return checkPage(ctx, { link: null, emailed: true, email, unknown: true });
+    }
+    const res = await createLoginLink(ctx.env, ctx.request, email, next, { decoyLink: true, waitUntil: waitUntilOf(ctx) });
+    return checkPage(ctx, { link: res.link, emailed: res.emailed, email });
+  }
+
   // Invites only gate account creation. A member signs in as always; a stranger needs a good code.
   let inviteId = null;
   if (inviteOnly(ctx.env, ctx.settings)) {
-    const member = await ctx.env.DB.prepare(`SELECT 1 AS x FROM users WHERE email = ?`).bind(email).first();
     if (!member) {
       const invite = code ? await findValidInvite(ctx.env, code) : null;
       // No invite: send nothing and give no working link, but do the same work as for a member (a decoy token and a log row)
@@ -179,6 +190,8 @@ export async function verifyPost(ctx) {
   const spent = await spendLoginToken(ctx.env, token);
   if (!spent) return errorPage(ctx, 400, "That link did not work", "Sign-in links work once and expire after 15 minutes. Head back and ask for a new one.");
   let user = await ctx.env.DB.prepare(`SELECT * FROM users WHERE email = ?`).bind(spent.email).first();
+  // Suspending spends their unused links, so this only catches a link spent in the same moment. Same answer as a dead link.
+  if (user?.suspended_at) return errorPage(ctx, 400, "That link did not work", "Sign-in links work once and expire after 15 minutes. Head back and ask for a new one.");
   if (!user && inviteOnly(ctx.env, ctx.settings)) {
     // A new account. Spend the invite first (atomic), then create the user. An existing account never spends an invite.
     // Claim and account creation are one D1 batch (one transaction): if the user insert fails, the invite is not spent.

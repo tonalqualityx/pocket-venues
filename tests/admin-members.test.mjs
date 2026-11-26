@@ -23,23 +23,24 @@ test("the new admin routes answer 404 to signed-out visitors and to non-admins, 
   assert.equal((await admin.get("/admin/members/abc")).status, 404, "bad member id");
 });
 
-test("the admin home lists each admin page with a count, and no email log or action log rows", async () => {
+test("the admin home lists each admin page with a count, the action log included, and no email log row", async () => {
   const admin = await adminUser();
   const r = await admin.get("/admin");
-  for (const href of ["/admin/members", "/admin/reports", "/admin/invites", "/admin/photos", "/admin/settings"]) assert.match(r.text, new RegExp(`href="${href}"`), href);
+  for (const href of ["/admin/members", "/admin/reports", "/admin/invites", "/admin/photos", "/admin/settings", "/admin/log"]) assert.match(r.text, new RegExp(`href="${href}"`), href);
   const text = stripTags(r.text);
   assert.match(text, /Members\s+\d+ in total/);
   assert.match(text, /Reports\s+\d+ open/);
   assert.match(text, /Invites\s+\d+ waiting/);
   assert.match(text, /Photos\s+\d+ in the database/);
   assert.match(text, /Settings\s+\d+ settings?, signup (invite-only|open)/);
-  assert.doesNotMatch(text, /Email log|Action log/);
+  assert.match(text, /Action log\s+\d+ actions?/);
+  assert.doesNotMatch(text, /Email log/);
   assert.doesNotMatch(text, /[–—!]/);
 });
 
 test("every admin page links back to the admin home", async () => {
   const admin = await adminUser();
-  for (const p of ["/admin/members", "/admin/members/1", "/admin/reports", "/admin/invites", "/admin/photos", "/admin/settings"]) {
+  for (const p of ["/admin/members", "/admin/members/1", "/admin/members/1/suspend", "/admin/reports", "/admin/invites", "/admin/photos", "/admin/settings", "/admin/log"]) {
     const r = await admin.get(p);
     assert.match(r.text, /<nav class="admin-nav"[^>]*><p><a class="btn btn-ghost" href="\/admin">/, p);
   }
@@ -68,8 +69,8 @@ test("members: columns, search by name or email, filter chips", async () => {
   assert.ok(!admins.text.includes(m.email), "a plain member is not in the Admins chip");
   assert.match(admins.text, /aria-current="true">Admins</);
   const susp = await admin.get("/admin/members?filter=suspended");
-  assert.match(stripTags(susp.text), /Nobody is suspended/);
-  assert.ok(!susp.text.includes(m.email));
+  assert.match(susp.text, /aria-current="true">Suspended</);
+  assert.ok(!susp.text.includes(m.email), "an active member is not in the Suspended chip");
   const odd = await admin.get("/admin/members?filter=%27%3BDROP%20TABLE%20users&q=" + encodeURIComponent(m.email));
   assert.equal(odd.status, 200, "an unknown filter is just All");
   assert.ok(odd.text.includes(m.email));
@@ -113,7 +114,8 @@ test("the member page shows who they are, who invited them, whom they invited, p
     assert.match(stripTags(c.text), /Reports they filed artist report/);
     assert.match(c.text, /Pause inviting/);
     assert.match(c.text, /Pause inviting for this member and everyone they invited/);
-    assert.doesNotMatch(c.text, /Suspend|Restore/, "suspend and restore are not in this card");
+    assert.ok(c.text.includes(`href="/admin/members/${childId}/suspend"`), "an active member has Suspend");
+    assert.doesNotMatch(c.text, /Restore/, "Restore shows only for a suspended member");
     assert.doesNotMatch(stripTags(c.text), /[–—!]/);
   } finally {
     sql(`DELETE FROM reports WHERE reporter_user_id = ${childId}`);

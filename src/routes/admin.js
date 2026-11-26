@@ -5,8 +5,11 @@ import { inviteStatus, inviteOnly, pauseInviteTree } from "../lib/invites.js";
 import { r2On, movePhotosToR2 } from "../lib/photos.js";
 import { page, notFound, errorPage } from "../views/layout.js";
 import { SETTING_DEFS, settingValue, saveSetting, settingHistory, settingDisplay } from "../lib/settings.js";
-import { csrfInput, icon, emptyState, pagination, textField, placeField, placeDatalist, errorSummary } from "../views/components.js";
+import { csrfInput, icon, emptyState, pagination, textField, textareaField, placeField, placeDatalist, errorSummary } from "../views/components.js";
 import { label, REPORT_REASONS } from "../lib/options.js";
+import { logAction, ADMIN_ACTIONS } from "../lib/adminlog.js";
+import { suspendMember, restoreMember, SUSPEND_HIDDEN, SUSPEND_REASON_MAX } from "../lib/suspend.js";
+import { Fields } from "../lib/validate.js";
 import { mutation, idParam, requireUser } from "./util.js";
 
 const isAdmin = (ctx) => !!(ctx.user && ctx.user.is_admin);
@@ -30,7 +33,8 @@ export async function adminHome(ctx) {
     `SELECT (SELECT COUNT(*) FROM users) AS members,
             (SELECT COUNT(*) FROM reports WHERE resolved_at IS NULL) AS reports,
             (SELECT COUNT(*) FROM invites WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > ?) AS invites,
-            (SELECT COUNT(*) FROM images WHERE storage = 'd1') AS photos`
+            (SELECT COUNT(*) FROM images WHERE storage = 'd1') AS photos,
+            (SELECT COUNT(*) FROM admin_log) AS actions`
   ).bind(nowIso()).first();
   const rows = [
     ["/admin/members", "Members", `${c.members} in total`],
@@ -38,6 +42,7 @@ export async function adminHome(ctx) {
     ["/admin/invites", "Invites", `${c.invites} waiting`],
     ["/admin/photos", "Photos", `${c.photos} in the database`],
     ["/admin/settings", "Settings", `${SETTING_DEFS.length} ${SETTING_DEFS.length === 1 ? "setting" : "settings"}, signup ${inviteOnly(ctx.env, ctx.settings) ? "invite-only" : "open"}`],
+    ["/admin/log", "Action log", `${c.actions} ${c.actions === 1 ? "action" : "actions"}`],
   ];
   const body = html`<section class="wrap narrow section">
     <h1 class="h1">Admin</h1>
@@ -47,12 +52,11 @@ export async function adminHome(ctx) {
 }
 
 // ---- members: search, filter chips, one row each ----
-// Suspension arrives with card 1.7 (users.suspended_at). Until then nobody is suspended, so the chip filters to nothing. 1.7 only changes this condition.
-export const SUSPENDED_SQL = "0";
+export const SUSPENDED_SQL = "u.suspended_at IS NOT NULL";
 const MEMBERS_PER_PAGE = 50;
 const FILTERS = { all: ["All", "1"], suspended: ["Suspended", SUSPENDED_SQL], admins: ["Admins", "u.is_admin = 1"] };
 const likeOf = (q) => "%" + q.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
-const statusOf = (u) => (u.is_admin ? "Admin" : u.can_invite ? "Active" : "Inviting paused");
+const statusOf = (u) => (u.suspended_at ? "Suspended" : u.is_admin ? "Admin" : u.can_invite ? "Active" : "Inviting paused");
 const day = (iso) => (iso ? iso.slice(0, 10) : "");
 
 export async function adminMembers(ctx) {
@@ -71,7 +75,7 @@ export async function adminMembers(ctx) {
   const cur = Math.min(Math.max(1, parseInt(ctx.url.searchParams.get("page"), 10) || 1), pages);
   const rows = (
     await ctx.env.DB.prepare(
-      `SELECT u.id, u.email, u.display_name, u.created_at, u.last_seen_at, u.is_admin, u.can_invite,
+      `SELECT u.id, u.email, u.display_name, u.created_at, u.last_seen_at, u.is_admin, u.can_invite, u.suspended_at,
          (SELECT COUNT(*) FROM artists WHERE user_id = u.id) + (SELECT COUNT(*) FROM venues WHERE user_id = u.id) AS profiles,
          b.display_name AS by_name, b.email AS by_email
        FROM users u LEFT JOIN users b ON b.id = u.invited_by WHERE ${cond} ORDER BY u.id LIMIT ? OFFSET ?`
@@ -114,7 +118,7 @@ export async function adminMembers(ctx) {
       </table></div>${pagination(base, cur, pages)}`
       : emptyState({
           title: fkey === "suspended" && !q ? "Nobody is suspended" : "No members found",
-          text: fkey === "suspended" && !q ? "Suspending a member is not available yet, so this list stays empty for now." : "Try a different name or email, or pick All.",
+          text: fkey === "suspended" && !q ? "Suspended members show up here. Suspend a member from their member page." : "Try a different name or email, or pick All.",
         })}
   </section>`;
   return page(ctx, { title: "Members", body, noindex: true });
@@ -127,8 +131,9 @@ export async function adminMember(ctx) {
   if (!id) return notFound(ctx);
   const db = ctx.env.DB;
   const u = await db.prepare(
-    `SELECT u.id, u.email, u.display_name, u.role_pref, u.is_admin, u.can_invite, u.created_at, u.last_seen_at, u.invited_by, b.display_name AS by_name, b.email AS by_email
-     FROM users u LEFT JOIN users b ON b.id = u.invited_by WHERE u.id = ?`
+    `SELECT u.id, u.email, u.display_name, u.role_pref, u.is_admin, u.can_invite, u.created_at, u.last_seen_at, u.invited_by, b.display_name AS by_name, b.email AS by_email,
+       u.suspended_at, u.suspended_reason, s.display_name AS susp_name, s.email AS susp_email
+     FROM users u LEFT JOIN users b ON b.id = u.invited_by LEFT JOIN users s ON s.id = u.suspended_by WHERE u.id = ?`
   ).bind(id).first();
   if (!u) return notFound(ctx);
   const [invitees, artists, venues, filedBy, against] = await Promise.all([
@@ -146,7 +151,7 @@ export async function adminMember(ctx) {
   ]);
   const name = u.display_name || u.email;
   const who = (x) => x.display_name || x.email;
-  const profile = (kind, p) => html`<li><a href="/${kind === "artist" ? "a" : "v"}/${p.slug}">${p.name}</a> <span class="muted small">${kind === "artist" ? "Artist" : "Venue"}${p.status === "hidden" ? ", hidden by the owner" : ""}${p.admin_hidden ? ", hidden by an admin" : ""}</span></li>`;
+  const profile = (kind, p) => html`<li><a href="/${kind === "artist" ? "a" : "v"}/${p.slug}">${p.name}</a> <span class="muted small">${kind === "artist" ? "Artist" : "Venue"}${p.status === "hidden" ? ", hidden by the owner" : ""}${p.admin_hidden === SUSPEND_HIDDEN ? ", hidden while the member is suspended" : p.admin_hidden ? ", hidden by an admin" : ""}</span></li>`;
   const report = (x, extra) => html`<li>${x.target_type} report, ${label(REPORT_REASONS, x.reason)}${extra} <span class="muted small">${day(x.created_at)}, ${x.resolved_at ? "resolved" : "open"}</span></li>`;
   const act = (path, text, extra = "") => html`<form class="inline" method="post" action="/admin/users/${u.id}/${path}">${csrfInput(ctx)}<input type="hidden" name="return" value="/admin/members/${u.id}">${extra}<button class="btn btn-ghost" type="submit">${text}</button></form>`;
   const body = html`<section class="wrap narrow section">
@@ -155,13 +160,15 @@ export async function adminMember(ctx) {
     <dl class="facts">
       <div><dt>Email</dt><dd>${u.email}</dd></div>
       <div><dt>Status</dt><dd>${statusOf(u)}</dd></div>
+      ${u.suspended_at ? html`<div><dt>Suspended</dt><dd>${stamp(u.suspended_at)} by ${u.susp_name || u.susp_email || "a removed account"}</dd></div><div><dt>Reason</dt><dd class="pre-wrap">${u.suspended_reason}</dd></div>` : ""}
       <div><dt>Joined</dt><dd>${day(u.created_at)}</dd></div>
       <div><dt>Last seen</dt><dd>${day(u.last_seen_at) || "Not yet"}</dd></div>
       <div><dt>Invited by</dt><dd>${u.invited_by ? html`<a href="/admin/members/${u.invited_by}">${u.by_name || u.by_email || "a removed account"}</a>` : "Founder"}</dd></div>
     </dl>
     <h2 class="h3">Inviting</h2>
-    <p class="actions">${act("can-invite", u.can_invite ? "Pause inviting" : "Allow inviting", html`<input type="hidden" name="value" value="${u.can_invite ? "0" : "1"}">`)}
+    <p class="actions">${u.suspended_at ? html`<span class="muted">Inviting stays paused while they are suspended.</span>` : act("can-invite", u.can_invite ? "Pause inviting" : "Allow inviting", html`<input type="hidden" name="value" value="${u.can_invite ? "0" : "1"}">`)}
       ${u.is_admin ? "" : act("pause-tree", "Pause inviting for this member and everyone they invited")}</p>
+    ${suspendSection(ctx, u)}
     <h2 class="h3">Invited</h2>
     ${invitees.results.length ? html`<ul>${invitees.results.map((x) => html`<li><a href="/admin/members/${x.id}">${who(x)}</a></li>`)}</ul>` : html`<p class="muted">Nobody yet.</p>`}
     <h2 class="h3">Profiles</h2>
@@ -173,6 +180,145 @@ export async function adminMember(ctx) {
     <p><a href="/admin/reports">Open the reports page</a> to act on a report.</p>
   </section>`;
   return page(ctx, { title: name, body, noindex: true });
+}
+
+// ---- suspend and restore (plan 6.18 and 7.3) ----
+const SUSPEND_EFFECTS = [
+  "Their sessions end and they are signed out everywhere.",
+  "Signing in answers them like an address with no account.",
+  "Their profiles and tours leave every public page, search, alert and the digest. Nothing is deleted.",
+  "Their hellos waiting for an answer are withdrawn, both ways. Accepted connections show as no longer active.",
+  "Their waiting invites stop working, and their inviting is paused.",
+];
+
+function suspendSection(ctx, u) {
+  if (u.suspended_at) {
+    return html`<h2 class="h3">Suspension</h2>
+      <form class="stack" method="post" action="/admin/users/${u.id}/restore">${csrfInput(ctx)}
+        <p class="muted">Restoring brings back sign-in and their profiles and tours. Inviting stays paused until you allow it.</p>
+        ${textareaField({ name: "note", label: "Note for the action log", optional: true, rows: 2, chars: SUSPEND_REASON_MAX })}
+        <p><button class="btn btn-primary" type="submit">Restore</button></p>
+      </form>`;
+  }
+  if (u.id === ctx.user.id) return html`<h2 class="h3">Suspension</h2><p class="muted">You cannot suspend your own account.</p>`;
+  return html`<h2 class="h3">Suspension</h2>
+    <p><a class="btn btn-danger" href="/admin/members/${u.id}/suspend">Suspend</a></p>`;
+}
+
+const ownAccount = (ctx) => errorPage(ctx, 403, "You cannot suspend yourself", "An admin cannot suspend their own account. Ask another admin if this account needs to be suspended.");
+
+function suspendConfirm(ctx, u, { reason = "", error = "", status = 200 } = {}) {
+  const name = u.display_name || u.email;
+  const body = html`<section class="wrap narrow section">
+    ${adminNav("Suspend " + name)}
+    <h1 class="h1">Suspend ${name}?</h1>
+    <form class="card stack" method="post" action="/admin/users/${u.id}/suspend" novalidate>${csrfInput(ctx)}<input type="hidden" name="confirm" value="1">
+      ${error ? errorSummary({ reason: error }) : ""}
+      <p>If you suspend this member, this changes:</p>
+      <ul class="list">${SUSPEND_EFFECTS.map((e) => html`<li>${e}</li>`)}</ul>
+      <p class="muted">You can restore them from their member page. Restoring brings back sign-in and visibility, and leaves inviting paused.</p>
+      ${textareaField({ name: "reason", label: "Reason", hint: "Required. Other admins see it on the member page and in the action log.", value: reason, error, rows: 3, chars: SUSPEND_REASON_MAX, required: true })}
+      <p><button class="btn btn-danger" type="submit">Suspend</button> <a class="btn btn-ghost" href="/admin/members/${u.id}">Keep active</a></p>
+    </form>
+  </section>`;
+  return page(ctx, { title: "Suspend " + name, body, noindex: true, status });
+}
+
+async function memberRow(ctx, id) {
+  return ctx.env.DB.prepare(`SELECT id, email, display_name, suspended_at FROM users WHERE id = ?`).bind(id).first();
+}
+
+export async function adminSuspendPage(ctx) {
+  if (!isAdmin(ctx)) return notFound(ctx);
+  const id = idParam(ctx.params.id);
+  const u = id && (await memberRow(ctx, id));
+  if (!u) return notFound(ctx);
+  if (u.id === ctx.user.id) return ownAccount(ctx);
+  if (u.suspended_at) return redirect(`/admin/members/${u.id}`);
+  return suspendConfirm(ctx, u);
+}
+
+/** Suspends only from the confirm page's form (confirm=1) and with a reason; anything else shows the confirm page and changes nothing. */
+export async function adminSuspend(ctx) {
+  const form = await mutation(ctx);
+  if (!isAdmin(ctx)) return notFound(ctx);
+  const id = idParam(ctx.params.id);
+  const u = id && (await memberRow(ctx, id));
+  if (!u) return notFound(ctx);
+  if (u.id === ctx.user.id) return ownAccount(ctx);
+  if (u.suspended_at) return redirect(`/admin/members/${u.id}`);
+  const f = new Fields(form);
+  const reason = f.text("reason", { label: "a reason", max: SUSPEND_REASON_MAX, required: true, multiline: true });
+  if (String(form.get("confirm") || "") !== "1") return suspendConfirm(ctx, u, { reason });
+  if (!f.ok) return suspendConfirm(ctx, u, { reason, error: f.errors.reason, status: 422 });
+  const out = await suspendMember(ctx.env, { userId: u.id, adminId: ctx.user.id, reason });
+  if (out === "missing") return notFound(ctx);
+  return redirect(`/admin/members/${u.id}?notice=${out === "suspended" ? "suspended" : "already_suspended"}`);
+}
+
+export async function adminRestore(ctx) {
+  const form = await mutation(ctx);
+  if (!isAdmin(ctx)) return notFound(ctx);
+  const id = idParam(ctx.params.id);
+  if (!id) return notFound(ctx);
+  const note = new Fields(form).get("note").slice(0, SUSPEND_REASON_MAX) || null;
+  const out = await restoreMember(ctx.env, { userId: id, adminId: ctx.user.id, note });
+  if (out === "missing") return notFound(ctx);
+  return redirect(`/admin/members/${id}?notice=${out === "restored" ? "restored" : "not_suspended"}`);
+}
+
+// ---- action log: every admin action, newest first. Read only. ----
+const LOG_PER_PAGE = 50;
+
+/** The record an action was about, as a link where one makes sense. */
+function logTarget(x) {
+  const t = x.target_type;
+  if (t === "user") return x.t_user ? html`<a href="/admin/members/${x.target_id}">${x.t_user}</a>` : html`a removed account`;
+  if (t === "artist" || t === "venue") {
+    const kind = t === "artist" ? "artist profile" : "venue profile";
+    return x.t_slug ? html`the ${kind} <a href="/${t === "artist" ? "a" : "v"}/${x.t_slug}">${x.t_name}</a>` : html`a deleted ${kind}`;
+  }
+  if (t === "tour") return x.t_name ? html`the tour <a href="/t/${x.target_id}">${x.t_name}</a>` : html`a deleted tour`;
+  if (t === "report") return html`report ${x.target_id}`;
+  if (t === "invite") return x.t_name ? html`an invite to ${x.t_name}` : html`an invite`;
+  return "";
+}
+
+export async function adminLog(ctx) {
+  if (!isAdmin(ctx)) return notFound(ctx);
+  const db = ctx.env.DB;
+  const total = (await db.prepare(`SELECT COUNT(*) AS n FROM admin_log`).first())?.n || 0;
+  const pages = Math.max(1, Math.ceil(total / LOG_PER_PAGE));
+  const cur = Math.min(Math.max(1, parseInt(ctx.url.searchParams.get("page"), 10) || 1), pages);
+  const rows = (
+    await db.prepare(
+      `SELECT l.*, a.display_name AS admin_name, a.email AS admin_email,
+         CASE l.target_type WHEN 'user' THEN (SELECT COALESCE(display_name, email) FROM users WHERE id = l.target_id)
+           END AS t_user,
+         CASE l.target_type WHEN 'artist' THEN (SELECT name FROM artists WHERE id = l.target_id) WHEN 'venue' THEN (SELECT name FROM venues WHERE id = l.target_id)
+           WHEN 'tour' THEN (SELECT title FROM tours WHERE id = l.target_id) WHEN 'invite' THEN (SELECT invitee_email FROM invites WHERE id = l.target_id) END AS t_name,
+         CASE l.target_type WHEN 'artist' THEN (SELECT slug FROM artists WHERE id = l.target_id) WHEN 'venue' THEN (SELECT slug FROM venues WHERE id = l.target_id) END AS t_slug
+       FROM admin_log l LEFT JOIN users a ON a.id = l.admin_user_id ORDER BY l.id DESC LIMIT ? OFFSET ?`
+    ).bind(LOG_PER_PAGE, (cur - 1) * LOG_PER_PAGE).all()
+  ).results;
+  const body = html`<section class="wrap narrow section">
+    ${adminNav("Action log")}
+    <h1 class="h1">Action log</h1>
+    <p class="muted">Every admin action, newest first: who did it, what it was about, the note and when. This page is read only.</p>
+    ${rows.length
+      ? html`<ol class="log-list" data-admin-log>${rows.map((x) => {
+          const target = logTarget(x);
+          const [pre, post] = (ADMIN_ACTIONS[x.action] || x.action).split("{t}");
+          const what = post === undefined ? html`${pre}${target ? html` ${target}` : ""}` : html`${pre}${target || "a record"}${post}`;
+          return html`<li class="log-row" data-action="${x.action}">
+            <p><a href="${x.admin_user_id ? `/admin/members/${x.admin_user_id}` : "/admin/members"}">${x.admin_name || x.admin_email || "A removed admin"}</a> ${what}</p>
+            ${x.note ? html`<p class="log-note">${x.note}</p>` : ""}
+            <p class="muted small"><time datetime="${x.created_at}">${stamp(x.created_at)}</time></p>
+          </li>`;
+        })}</ol>${pagination(new URLSearchParams(), cur, pages)}`
+      : emptyState({ title: "No admin actions yet", text: "Suspending, restoring, hiding, dismissing, invite changes and setting changes show up here." })}
+  </section>`;
+  return page(ctx, { title: "Action log", body, noindex: true });
 }
 
 // ---- invites: who invited whom, pause a member's inviting, withdraw any invite ----
@@ -226,7 +372,8 @@ export async function adminInviteRevoke(ctx) {
   if (!isAdmin(ctx)) return notFound(ctx);
   const id = idParam(ctx.params.id);
   if (!id) return notFound(ctx);
-  await ctx.env.DB.prepare(`UPDATE invites SET revoked_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL`).bind(nowIso(), id).run();
+  const res = await ctx.env.DB.prepare(`UPDATE invites SET revoked_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL`).bind(nowIso(), id).run();
+  if (res.meta.changes) await logAction(ctx.env, { adminId: ctx.user.id, action: "invite_withdrawn", targetType: "invite", targetId: id });
   return redirect("/admin/invites?notice=invite_revoked");
 }
 
@@ -236,8 +383,13 @@ export async function adminCanInvite(ctx) {
   const id = idParam(ctx.params.id);
   if (!id) return notFound(ctx);
   const on = form.get("value") === "1" ? 1 : 0;
+  const was = await ctx.env.DB.prepare(`SELECT can_invite, suspended_at FROM users WHERE id = ?`).bind(id).first();
+  if (!was) return notFound(ctx);
+  // A suspended member's inviting stays paused; restore them first.
+  if (on && was.suspended_at) return redirect(`${adminReturn(form.get("return")) || "/admin/invites"}?notice=suspended_no_invite`);
   const res = await ctx.env.DB.prepare(`UPDATE users SET can_invite = ? WHERE id = ?`).bind(on, id).run();
   if (!res.meta.changes) return notFound(ctx);
+  if (was.can_invite !== on) await logAction(ctx.env, { adminId: ctx.user.id, action: on ? "inviting_allowed" : "inviting_paused", targetType: "user", targetId: id });
   return redirect(`${adminReturn(form.get("return")) || "/admin/invites"}?notice=${on ? "can_invite_on" : "can_invite_off"}`);
 }
 
@@ -250,6 +402,7 @@ export async function adminPauseTree(ctx) {
   const exists = await ctx.env.DB.prepare(`SELECT 1 AS x FROM users WHERE id = ?`).bind(id).first();
   if (!exists) return notFound(ctx);
   await pauseInviteTree(ctx.env, id);
+  await logAction(ctx.env, { adminId: ctx.user.id, action: "branch_paused", targetType: "user", targetId: id });
   return redirect(`${adminReturn(form.get("return")) || "/admin/invites"}?notice=tree_paused`);
 }
 
@@ -276,6 +429,7 @@ export async function adminMoveToR2(ctx) {
   // The page passes the last id it handled, so a photo that keeps failing cannot hold the queue: the next batch starts after it.
   const after = Math.max(0, parseInt(form.get("after"), 10) || 0);
   const res = await movePhotosToR2(ctx.env, 20, after);
+  if (res.moved) await logAction(ctx.env, { adminId: ctx.user.id, action: "photos_moved", note: `${res.moved} moved` });
   if (res.remaining === null) return redirect("/admin/photos");
   return redirect(`/admin/photos?notice=moved${res.next ? `&after=${res.next}` : ""}`);
 }
@@ -389,6 +543,7 @@ export async function adminSettingsSave(ctx) {
   // Opening signup is never one click: without the confirm field the confirm page is shown and nothing is saved.
   if (key === "invite_only" && value === "false" && String(form.get("confirm") || "") !== "1") return openSignupConfirm(ctx);
   const res = await saveSetting(ctx.env, key, value, ctx.user.id);
+  if (res.ok) await logAction(ctx.env, { adminId: ctx.user.id, action: "setting_changed", targetType: "setting", note: `${def.label}: ${settingDisplay(def, res.value)}` });
   if (!res.ok) {
     // Typed controls (number, place) show the error beside the field; fixed choices cannot be mistyped, so a bad one is a plain 400.
     if (def.type === "number" || def.type === "place") return settingsView(ctx, { errors: { [key]: res.error }, typed: { [key]: value.slice(0, 120) }, status: 422 });

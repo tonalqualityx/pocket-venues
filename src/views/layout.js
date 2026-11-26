@@ -28,6 +28,11 @@ export const NOTICES = {
   can_invite_off: "Inviting is paused for that member.",
   tree_paused: "Inviting is paused for that member and everyone they invited. Their waiting invites are withdrawn.",
   moved: "Moved a batch of photos to R2.",
+  suspended: "Suspended. They are signed out, hidden everywhere and cannot sign in.",
+  already_suspended: "That member was already suspended.",
+  restored: "Restored. They can sign in and their profiles are back. Inviting stays paused until you allow it.",
+  not_suspended: "That member is not suspended.",
+  suspended_no_invite: "That member is suspended, so their inviting stays paused. Restore them first.",
 };
 
 const LOGO = raw(`<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect x="5" y="3" width="22" height="26" rx="11" class="bm-window"/><rect x="9" y="8" width="14" height="17" rx="7" class="bm-glow"/><path d="M16 8v17M9 16.5h14" class="bm-bars"/></svg>`);

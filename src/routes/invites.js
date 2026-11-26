@@ -9,6 +9,7 @@ import { inviteAllowance, inviteOnly, createInvite, hasProfile, NEEDS_PROFILE, I
 import { verifyTurnstile, TURNSTILE_FAIL_MESSAGE } from "../lib/turnstile.js";
 import { page, notFound } from "../views/layout.js";
 import { textField, textareaField, errorSummary, csrfInput, icon, emptyState, turnstileWidget } from "../views/components.js";
+import { logAction } from "../lib/adminlog.js";
 import { mutation, requireUser, idParam } from "./util.js";
 
 const NO_LEFT = "You have used all your invites. Withdraw one that is waiting to get a spot back.";
@@ -111,6 +112,7 @@ export async function inviteCreate(ctx) {
   }
   const made = await createInvite(ctx.env, ctx.user, { email, note, settings: ctx.settings });
   if (!made) return invitesView(ctx, { values, errors: { email: NO_LEFT }, status: 422 });
+  if (ctx.user.is_admin) await logAction(ctx.env, { adminId: ctx.user.id, action: "invite_created", targetType: "invite", targetId: made.id });
 
   const link = inviteLink(ctx.env, ctx.request, made.code);
   const expires = made.expires_at;
@@ -139,5 +141,6 @@ export async function inviteWithdraw(ctx) {
     `UPDATE invites SET revoked_at = ? WHERE id = ? AND inviter_user_id = ? AND used_at IS NULL AND revoked_at IS NULL`
   ).bind(nowIso(), id, ctx.user.id).run();
   if (!res.meta.changes) return notFound(ctx);
+  if (ctx.user.is_admin) await logAction(ctx.env, { adminId: ctx.user.id, action: "invite_withdrawn", targetType: "invite", targetId: id });
   return redirect("/invites?notice=invite_withdrawn");
 }

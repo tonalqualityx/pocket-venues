@@ -10,6 +10,7 @@ import { pagination } from "../views/components.js";
 import { fmtRange } from "../lib/dates.js";
 import { adminNav } from "./admin.js";
 import { inviteOnly } from "../lib/invites.js";
+import { logAction } from "../lib/adminlog.js";
 
 const ext = (href, text) => html`<a href="${href}" rel="nofollow noopener" target="_blank">${text}${icon("external", "icon-inline")}</a>`;
 
@@ -183,6 +184,9 @@ export async function adminReports(ctx) {
   return page(ctx, { title: "Reports", body, noindex: true });
 }
 
+/** The action log note for a report action, until the reports queue asks the admin for one (card 1.9). */
+const reportNote = (rep) => `From report ${rep.id}: ${label(REPORT_REASONS, rep.reason)}`;
+
 export async function adminHide(ctx) {
   await mutation(ctx);
   if (!requireAdmin(ctx)) return notFound(ctx);
@@ -192,6 +196,8 @@ export async function adminHide(ctx) {
   const table = { artist: "artists", venue: "venues", tour: "tours" }[rep.target_type];
   if (table) await ctx.env.DB.prepare(`UPDATE ${table} SET admin_hidden = 1 WHERE id = ?`).bind(rep.target_id).run();
   await ctx.env.DB.prepare(`UPDATE reports SET resolved_at = ? WHERE id = ?`).bind(nowIso(), id).run();
+  if (table) await logAction(ctx.env, { adminId: ctx.user.id, action: "profile_hidden", targetType: rep.target_type, targetId: rep.target_id, note: reportNote(rep) });
+  else await logAction(ctx.env, { adminId: ctx.user.id, action: "report_dismissed", targetType: "report", targetId: id, note: reportNote(rep) });
   return redirect("/admin/reports");
 }
 
@@ -209,6 +215,9 @@ export async function adminHideSender(ctx) {
     await ctx.env.DB.prepare(`UPDATE users SET can_invite = 0 WHERE is_admin = 0 AND id = (SELECT user_id FROM ${table} WHERE id = ?)`).bind(rep.sender_id).run();
   }
   await ctx.env.DB.prepare(`UPDATE reports SET resolved_at = ? WHERE id = ?`).bind(nowIso(), id).run();
+  await logAction(ctx.env, table
+    ? { adminId: ctx.user.id, action: "sender_hidden", targetType: rep.sender_type, targetId: rep.sender_id, note: reportNote(rep) }
+    : { adminId: ctx.user.id, action: "report_dismissed", targetType: "report", targetId: id, note: reportNote(rep) });
   return redirect("/admin/reports");
 }
 
@@ -217,6 +226,9 @@ export async function adminDismiss(ctx) {
   if (!requireAdmin(ctx)) return notFound(ctx);
   const id = idParam(ctx.params.id);
   if (!id) return notFound(ctx);
+  const rep = await ctx.env.DB.prepare(`SELECT id, reason FROM reports WHERE id = ?`).bind(id).first();
+  if (!rep) return notFound(ctx);
   await ctx.env.DB.prepare(`UPDATE reports SET resolved_at = ? WHERE id = ?`).bind(nowIso(), id).run();
+  await logAction(ctx.env, { adminId: ctx.user.id, action: "report_dismissed", targetType: "report", targetId: id, note: reportNote(rep) });
   return redirect("/admin/reports");
 }

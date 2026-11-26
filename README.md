@@ -32,17 +32,17 @@ The preview-gate tests (`tests/gate.test.mjs`) start their own second `wrangler 
 `PREVIEW_KEY` set and a separate, migrations-only database in `.wrangler/state-gate`, and stop it when the suite ends.
 
 Sign in as `demo@pocketvenues.com` (owns 2 artist and 2 venue profiles, has alerts and hellos) or
-`admin@pocketvenues.com` (sees `/admin`, `/admin/members`, `/admin/reports`, `/admin/invites`, `/admin/photos`, `/admin/settings`). Strangers need an invite: the admin makes one on `/invites`,
+`admin@pocketvenues.com` (sees `/admin`, `/admin/members`, `/admin/reports`, `/admin/invites`, `/admin/photos`, `/admin/settings`, `/admin/log`). Strangers need an invite: the admin makes one on `/invites`,
 or open `/join?code=demo-invite-open-door-0001` from the seed. With `DEMO_MODE=true` the sign-in link is shown on screen and no email is sent.
 
 ## Layout
 
 ```
 wrangler.jsonc          Worker, ASSETS (run_worker_first), D1 DB, send_email EMAIL, cron 13:00 UTC, vars
-migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column), 0004_settings.sql (admin settings and their change log), 0005_last_seen.sql (users.last_seen_at for the admin members list)
+migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column), 0004_settings.sql (admin settings and their change log), 0005_last_seen.sql (users.last_seen_at for the admin members list), 0006_suspend.sql (member suspension columns and the admin_log table)
 src/index.js            router, fetch + scheduled handlers
 src/lib/                html (the one escaping helper), auth, gate (preview wall), body (streamed size limit), images (metadata stripping),
-                        cleanup, geo, validate, embeds, art, alerts, queries, email, dates, invites, turnstile, photos (R2)
+                        cleanup, geo, validate, embeds, art, alerts, queries, email, dates, invites, turnstile, photos (R2), suspend, adminlog
 src/routes/             one module per area; src/views/ layout, components, profile pages, editors
 public/                 css, js (progressive enhancement), self-hosted fonts (OFL.txt included)
 scripts/                dev-reset/start/stop, places-sql.py, demo-seed.mjs
@@ -66,7 +66,7 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 6. **Launch on a fresh database, never the preview one.** The preview D1 holds the demo seed, including the public demo invite code
    (`demo-invite-open-door-0001`) and its demo accounts. Create a new D1, apply the migrations there, and point `wrangler.jsonc` at it. Never run
    `demo-seed` or `scripts/remote-reset-demo.sh` against it. (As a backstop, invites from demo accounts are refused unless `DEMO_MODE` is `"true"`.)
-7. **Round 2 switches** (details below): apply migrations `0003_invites.sql`, `0004_settings.sql` and `0005_last_seen.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
+7. **Round 2 switches** (details below): apply migrations `0003_invites.sql`, `0004_settings.sql`, `0005_last_seen.sql` and `0006_suspend.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
 
 ### Round 2 config
 
@@ -93,6 +93,8 @@ bucket, sign in as an admin, open `/admin/photos` and press "Move the next 20 to
 the D1 table `settings` (key, value, who, when) with every change also appended to `settings_log`; each request reads them once into `ctx.settings`.
 No row means the setting's default applies (the matching Worker variable: `INVITE_ONLY`, `INVITES_PER_MEMBER`, `DEFAULT_PLACE`, `USE_CF_GEO`), and so does a bad stored value or a failed read; a stored signup value that is not exactly `"false"` is invite-only.
 A new setting is one more entry in `SETTING_DEFS` in `src/lib/settings.js`; the page renders from that list. Non-admins get 403.
+
+**Suspend and restore.** On a member's page, Suspend leads to a confirm page that needs a reason. A suspended member is signed out, cannot sign in (they are answered like an address with no account), and their profiles and tours are hidden everywhere until an admin presses Restore on the same page. Nothing is deleted. Restore leaves inviting paused. Every admin action, suspensions included, is listed on `/admin/log`.
 
 **Invites.** Admins make founders' invites on `/invites` with no limit. `/admin/invites` shows who invited whom and can pause a member's inviting
 or withdraw any invite. A new invite's link is shown once with its expiry ("This link works once and expires on <date>"). The seed's waiting invite (`/join?code=demo-invite-open-door-0001`) is a public demo code: it exists only where
@@ -137,7 +139,7 @@ for a visible profile or to its owner. Caps: 5 artist and 5 venue profiles per p
 - **Photos** go to R2 when the `PHOTOS` binding exists, else to D1 (`images.data`, base64). `images.storage` says which; R2 rows keep an empty `data`
   because that column is NOT NULL and SQLite cannot relax it without rebuilding the table. The browser shrinks photos to WebP when JS
   is on; the server then strips metadata and re-parses whatever arrives, so a no-JS upload with EXIF GPS is cleaned too.
-- **Invites.** "Suspended" means `can_invite = 0`, since there is no account suspension. A bad code on `POST /signin` is treated as no code. The invite
+- **Invites.** A member whose inviting is paused has `can_invite = 0`. Suspending a member also sets it to 0, and restoring leaves it there until an admin allows inviting again. A bad code on `POST /signin` is treated as no code. The invite
   link is shown once and only its hash is stored, so a lost link means making a new invite. Invite creation by admins skips the daily limit as well as the allowance.
 - **Tour dates** use US Eastern "today", so a stop ending today stays visible all day. Tours need 2 to 30 stops. Each stop must be a real date from
   today to 18 months ahead, end on or after start, and last at most 14 days (a longer stay is two stops). A stop that has passed is read-only.
