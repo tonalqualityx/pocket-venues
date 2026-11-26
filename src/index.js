@@ -19,6 +19,8 @@ import * as hellos from "./routes/hellos.js";
 import * as pages from "./routes/pages.js";
 import * as invites from "./routes/invites.js";
 import * as admin from "./routes/admin.js";
+import * as adminReports from "./routes/adminreports.js";
+import * as adminEmail from "./routes/adminemail.js";
 
 const routes = [];
 function add(method, pattern, handler) {
@@ -93,10 +95,10 @@ add("GET", "/admin/members", admin.adminMembers);
 add("GET", "/admin/members/:id", admin.adminMember);
 add("GET", "/admin/members/:id/suspend", admin.adminSuspendPage);
 add("GET", "/admin/log", admin.adminLog);
-add("GET", "/admin/reports", pages.adminReports);
-add("POST", "/admin/reports/:id/hide", pages.adminHide);
-add("POST", "/admin/reports/:id/hide-sender", pages.adminHideSender);
-add("POST", "/admin/reports/:id/dismiss", pages.adminDismiss);
+add("GET", "/admin/reports", adminReports.adminReports);
+add("POST", "/admin/reports/:id/act", adminReports.adminReportAct);
+add("GET", "/admin/email", adminEmail.adminEmail);
+add("POST", "/admin/email/test", adminEmail.adminEmailTest);
 add("GET", "/admin/invites", admin.adminInvites);
 add("POST", "/admin/invites/:id/revoke", admin.adminInviteRevoke);
 add("POST", "/admin/users/:id/can-invite", admin.adminCanInvite);

@@ -48,7 +48,15 @@ export class Client {
     }
     if (multipart) payload = multipart;
     if (method !== "GET" && origin) h.Origin = origin;
-    const res = await fetch(BASE + path, { method, headers: h, body: method === "GET" ? undefined : payload, redirect });
+    let res;
+    try {
+      res = await fetch(BASE + path, { method, headers: h, body: method === "GET" ? undefined : payload, redirect });
+    } catch (e) {
+      // sql() blocks the event loop on a synchronous wrangler call; wrangler dev can close an idle keep-alive socket meanwhile, and
+      // the next fetch reuses it and fails before the server sees the request ("other side closed"). A GET changes nothing, so try it once more.
+      if (method !== "GET" || e?.cause?.code !== "UND_ERR_SOCKET") throw e;
+      res = await fetch(BASE + path, { method, headers: h, redirect });
+    }
     this.absorb(res);
     const text = await res.text();
     return { status: res.status, headers: res.headers, text, location: res.headers.get("location"), res };

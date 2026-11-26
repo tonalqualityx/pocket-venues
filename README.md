@@ -32,17 +32,17 @@ The preview-gate tests (`tests/gate.test.mjs`) start their own second `wrangler 
 `PREVIEW_KEY` set and a separate, migrations-only database in `.wrangler/state-gate`, and stop it when the suite ends.
 
 Sign in as `demo@pocketvenues.com` (owns 2 artist and 2 venue profiles, has alerts and hellos) or
-`admin@pocketvenues.com` (sees `/admin`, `/admin/members`, `/admin/reports`, `/admin/invites`, `/admin/photos`, `/admin/settings`, `/admin/log`). Strangers need an invite: the admin makes one on `/invites`,
+`admin@pocketvenues.com` (sees `/admin`, `/admin/members`, `/admin/reports`, `/admin/invites`, `/admin/photos`, `/admin/email`, `/admin/settings`, `/admin/log`). Strangers need an invite: the admin makes one on `/invites`,
 or open `/join?code=demo-invite-open-door-0001` from the seed. With `DEMO_MODE=true` the sign-in link is shown on screen and no email is sent.
 
 ## Layout
 
 ```
 wrangler.jsonc          Worker, ASSETS (run_worker_first), D1 DB, send_email EMAIL, cron 13:00 UTC, vars
-migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column), 0004_settings.sql (admin settings and their change log), 0005_last_seen.sql (users.last_seen_at for the admin members list), 0006_suspend.sql (member suspension columns and the admin_log table)
+migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column), 0004_settings.sql (admin settings and their change log), 0005_last_seen.sql (users.last_seen_at for the admin members list), 0006_suspend.sql (member suspension columns and the admin_log table), 0007_reports_queue.sql (what was done on a resolved report, by whom and the note; indexes for the reports and email log pages)
 src/index.js            router, fetch + scheduled handlers
 src/lib/                html (the one escaping helper), auth, gate (preview wall), body (streamed size limit), images (metadata stripping),
-                        cleanup, geo, validate, embeds, art, alerts, queries, email, dates, invites, turnstile, photos (R2), suspend, adminlog
+                        cleanup, geo, validate, embeds, art, alerts, queries, email, dates, invites, turnstile, photos (R2), suspend, adminlog (email.js also takes `force` for the test send)
 src/routes/             one module per area; src/views/ layout, components, profile pages, editors
 public/                 css, js (progressive enhancement), self-hosted fonts (OFL.txt included)
 scripts/                dev-reset/start/stop, places-sql.py, demo-seed.mjs
@@ -66,7 +66,7 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 6. **Launch on a fresh database, never the preview one.** The preview D1 holds the demo seed, including the public demo invite code
    (`demo-invite-open-door-0001`) and its demo accounts. Create a new D1, apply the migrations there, and point `wrangler.jsonc` at it. Never run
    `demo-seed` or `scripts/remote-reset-demo.sh` against it. (As a backstop, invites from demo accounts are refused unless `DEMO_MODE` is `"true"`.)
-7. **Round 2 switches** (details below): apply migrations `0003_invites.sql`, `0004_settings.sql`, `0005_last_seen.sql` and `0006_suspend.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
+7. **Round 2 switches** (details below): apply migrations `0003_invites.sql`, `0004_settings.sql`, `0005_last_seen.sql`, `0006_suspend.sql` and `0007_reports_queue.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
 
 ### Round 2 config
 
@@ -95,6 +95,10 @@ No row means the setting's default applies (the matching Worker variable: `INVIT
 A new setting is one more entry in `SETTING_DEFS` in `src/lib/settings.js`; the page renders from that list. Non-admins get 403.
 
 **Suspend and restore.** On a member's page, Suspend leads to a confirm page that needs a reason. A suspended member is signed out, cannot sign in (they are answered like an address with no account), and their profiles and tours are hidden everywhere until an admin presses Restore on the same page. Nothing is deleted. Restore leaves inviting paused. Every admin action, suspensions included, is listed on `/admin/log`.
+
+**Reports queue.** `/admin/reports` has Open and Resolved tabs. Each report shows the reason with a one-line explanation, who reported it, when, and a snapshot of what was reported. One "Take action" menu offers Dismiss, Hide profile, Hide sender (for a reported hello) and Suspend member, the riskiest last. Every action needs a short note, which goes in the action log; a resolved report shows what was done and by whom. Migration `0007_reports_queue.sql` adds the columns and fills them for reports already resolved when the action log holds their action and admin (additive only; apply it with the others, `scripts/dev-reset.sh` already does).
+
+**Email log.** `/admin/email` lists the last 100 emails (when, kind, recipient with the middle hidden, whether it went; never a full address or a body), and `/admin` shows how many emails were logged in the last 24 hours (sent, demo, failed or not sent). "Send a test email to me" sends one fixed message to the signed-in admin's own address only, for real even in demo mode, so you can prove sending works after setting `DEMO_MODE=false` and the email binding. It logs with kind `test`.
 
 **Invites.** Admins make founders' invites on `/invites` with no limit. `/admin/invites` shows who invited whom and can pause a member's inviting
 or withdraw any invite. A new invite's link is shown once with its expiry ("This link works once and expires on <date>"). The seed's waiting invite (`/join?code=demo-invite-open-door-0001`) is a public demo code: it exists only where

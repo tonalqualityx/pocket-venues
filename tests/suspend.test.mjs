@@ -291,19 +291,19 @@ test("every admin action writes the log: inviting, branch, invite withdraw, sett
     return sql(`SELECT id FROM reports ORDER BY id DESC LIMIT 1`)[0].id;
   };
   const r1 = rid("artist", art.id);
-  assert.equal((await admin.post(`/admin/reports/${r1}/hide`, {})).status, 303);
+  assert.equal((await admin.post(`/admin/reports/${r1}/act`, { action: "hide_profile", note: "Hide note 1" })).status, 303);
   const hid = lastLog("profile_hidden", art.id);
   assert.equal(hid.target_type, "artist");
-  assert.match(hid.note, new RegExp(`From report ${r1}`));
+  assert.equal(hid.note, "Hide note 1", "the admin's own note, not a canned one");
   const r2 = rid("artist", art.id);
-  assert.equal((await admin.post(`/admin/reports/${r2}/dismiss`, {})).status, 303);
+  assert.equal((await admin.post(`/admin/reports/${r2}/act`, { action: "dismiss", note: "Dismiss note 2" })).status, 303);
   assert.ok(lastLog("report_dismissed", r2));
-  assert.equal((await admin.post(`/admin/reports/999999999/dismiss`, {})).status, 404);
+  assert.equal((await admin.post(`/admin/reports/999999999/act`, { action: "dismiss", note: "n" })).status, 404);
   const sender = await newUser("sender");
   const sArt = await createArtist(sender);
   sql(`INSERT INTO reports (reporter_user_id, target_type, target_id, reason, details, created_at, sender_type, sender_id) VALUES (${idOf(reporter.email)}, 'hello', 1, 'harassment', 'x', '2026-11-20T00:00:00.000Z', 'artist', ${sArt.id})`);
   const r3 = sql(`SELECT id FROM reports ORDER BY id DESC LIMIT 1`)[0].id;
-  assert.equal((await admin.post(`/admin/reports/${r3}/hide-sender`, {})).status, 303);
+  assert.equal((await admin.post(`/admin/reports/${r3}/act`, { action: "hide_sender", note: "Sender note 3" })).status, 303);
   assert.equal(lastLog("sender_hidden", sArt.id).target_type, "artist");
 
   const page = await admin.get("/admin/log");

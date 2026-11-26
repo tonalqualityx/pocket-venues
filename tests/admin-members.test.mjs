@@ -23,10 +23,10 @@ test("the new admin routes answer 404 to signed-out visitors and to non-admins, 
   assert.equal((await admin.get("/admin/members/abc")).status, 404, "bad member id");
 });
 
-test("the admin home lists each admin page with a count, the action log included, and no email log row", async () => {
+test("the admin home lists each admin page with a count, the action log and the email log included", async () => {
   const admin = await adminUser();
   const r = await admin.get("/admin");
-  for (const href of ["/admin/members", "/admin/reports", "/admin/invites", "/admin/photos", "/admin/settings", "/admin/log"]) assert.match(r.text, new RegExp(`href="${href}"`), href);
+  for (const href of ["/admin/members", "/admin/reports", "/admin/invites", "/admin/photos", "/admin/email", "/admin/settings", "/admin/log"]) assert.match(r.text, new RegExp(`href="${href}"`), href);
   const text = stripTags(r.text);
   assert.match(text, /Members\s+\d+ in total/);
   assert.match(text, /Reports\s+\d+ open/);
@@ -34,13 +34,13 @@ test("the admin home lists each admin page with a count, the action log included
   assert.match(text, /Photos\s+\d+ in the database/);
   assert.match(text, /Settings\s+\d+ settings?, signup (invite-only|open)/);
   assert.match(text, /Action log\s+\d+ actions?/);
-  assert.doesNotMatch(text, /Email log/);
+  assert.match(text, /Email log\s+\d+ emails? in the last 24 hours/);
   assert.doesNotMatch(text, /[–—!]/);
 });
 
 test("every admin page links back to the admin home", async () => {
   const admin = await adminUser();
-  for (const p of ["/admin/members", "/admin/members/1", "/admin/members/1/suspend", "/admin/reports", "/admin/invites", "/admin/photos", "/admin/settings", "/admin/log"]) {
+  for (const p of ["/admin/members", "/admin/members/1", "/admin/members/1/suspend", "/admin/reports", "/admin/invites", "/admin/photos", "/admin/email", "/admin/settings", "/admin/log"]) {
     const r = await admin.get(p);
     assert.match(r.text, /<nav class="admin-nav"[^>]*><p><a class="btn btn-ghost" href="\/admin">/, p);
   }

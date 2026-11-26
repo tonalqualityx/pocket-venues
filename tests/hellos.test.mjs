@@ -145,11 +145,11 @@ test("reports: any signed-in user can report a profile; an admin can hide it", a
   const q = await admin.get("/admin/reports");
   assert.equal(q.status, 200);
   assert.match(stripTags(q.text), new RegExp(art.name));
-  const rid = [...q.text.matchAll(/\/admin\/reports\/(\d+)\/hide/g)].map((m) => Number(m[1]));
+  const rid = [...q.text.matchAll(/\/admin\/reports\/(\d+)\/act/g)].map((m) => Number(m[1]));
   // find the report for this artist: it is the newest one
   const newest = Math.max(...rid);
-  assert.equal((await reporter.post(`/admin/reports/${newest}/hide`, {})).status, 404);
-  assert.equal((await admin.post(`/admin/reports/${newest}/hide`, {})).status, 303);
+  assert.equal((await reporter.post(`/admin/reports/${newest}/act`, { action: "hide_profile", note: "Looked at it." })).status, 404);
+  assert.equal((await admin.post(`/admin/reports/${newest}/act`, { action: "hide_profile", note: "Looked at it." })).status, 303);
   assert.equal((await new Client().get(`/a/${art.slug}`)).status, 404, "moderator hide removes it from the public");
   assert.equal((await owner.get(`/a/${art.slug}`)).status, 200, "owner can still see it");
   // and the owner cannot undo a moderator hide by toggling visibility

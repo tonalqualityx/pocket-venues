@@ -34,13 +34,15 @@ export async function adminHome(ctx) {
             (SELECT COUNT(*) FROM reports WHERE resolved_at IS NULL) AS reports,
             (SELECT COUNT(*) FROM invites WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > ?) AS invites,
             (SELECT COUNT(*) FROM images WHERE storage = 'd1') AS photos,
+            (SELECT COUNT(*) FROM email_log WHERE created_at >= ?) AS emails,
             (SELECT COUNT(*) FROM admin_log) AS actions`
-  ).bind(nowIso()).first();
+  ).bind(nowIso(), new Date(Date.now() - 24 * 3600 * 1000).toISOString()).first();
   const rows = [
     ["/admin/members", "Members", `${c.members} in total`],
     ["/admin/reports", "Reports", `${c.reports} open`],
     ["/admin/invites", "Invites", `${c.invites} waiting`],
     ["/admin/photos", "Photos", `${c.photos} in the database`],
+    ["/admin/email", "Email log", `${c.emails} ${c.emails === 1 ? "email" : "emails"} in the last 24 hours`],
     ["/admin/settings", "Settings", `${SETTING_DEFS.length} ${SETTING_DEFS.length === 1 ? "setting" : "settings"}, signup ${inviteOnly(ctx.env, ctx.settings) ? "invite-only" : "open"}`],
     ["/admin/log", "Action log", `${c.actions} ${c.actions === 1 ? "action" : "actions"}`],
   ];
@@ -439,7 +441,7 @@ const forbidden = (ctx) => errorPage(ctx, 403, "Admins only", "This page is for 
 
 const whoText = (r) => r.display_name || r.email || "a removed account";
 
-const stamp = (iso) => iso.slice(0, 16).replace("T", " ") + " UTC";
+export const stamp = (iso) => iso.slice(0, 16).replace("T", " ") + " UTC";
 
 /** Who changed what and when, under each setting. */
 function historyList(def, history) {

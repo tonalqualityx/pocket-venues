@@ -75,6 +75,8 @@ test("copy and markup rules hold on every signed-in page", async () => {
   lint(w.text, "/welcome");
   const admin = await adminUser();
   lint((await admin.get("/admin/reports")).text, "/admin/reports");
+  lint((await admin.get("/admin/reports?tab=resolved")).text, "/admin/reports?tab=resolved");
+  lint((await admin.get("/admin/email")).text, "/admin/email");
   const rep = await demo.get("/report?type=artist&id=1");
   assert.equal(rep.status, 200);
   lint(rep.text, "/report");

@@ -34,7 +34,7 @@ describe("gate function", () => {
     assert.equal(await gate(req("/robots.txt"), env, "/robots.txt"), null);
     assert.equal(await previewToken(env), expectedCookie);
     assert.equal(await gate(req("/", { cookie: `${PREVIEW_COOKIE}=${expectedCookie}` }), env, "/"), null);
-    assert.equal((await gate(req("/", { cookie: `${PREVIEW_COOKIE}=${expectedCookie.slice(0, -1)}0` }), env, "/")).status, 401);
+    assert.equal((await gate(req("/", { cookie: `${PREVIEW_COOKIE}=${expectedCookie.slice(0, -1)}${expectedCookie.endsWith("0") ? "1" : "0"}` }), env, "/")).status, 401);
     assert.equal((await gate(req("/", { cookie: `${PREVIEW_COOKIE}=` }), env, "/")).status, 401);
     const wrong = await gate(req("/preview?key=nope"), env, "/preview");
     assert.equal(wrong.status, 401);

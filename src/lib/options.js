@@ -38,6 +38,15 @@ export const REPORT_REASONS = {
   other: "Something else",
 };
 
+/** One plain line under each report reason, for the admin queue. */
+export const REPORT_GLOSS = {
+  spam: "Ads, scams, or a profile that is not a real person or place.",
+  unsafe: "Something about this person or place made the reporter feel unsafe.",
+  harassment: "Abuse, threats or hate aimed at someone.",
+  misleading: "Photos, claims or details that are not true.",
+  other: "None of the above. Read what the reporter wrote.",
+};
+
 export const GENRE_SET = new Set(GENRES);
 
 export function label(map, key) {

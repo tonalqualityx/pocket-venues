@@ -32,6 +32,11 @@ export const NOTICES = {
   already_suspended: "That member was already suspended.",
   restored: "Restored. They can sign in and their profiles are back. Inviting stays paused until you allow it.",
   not_suspended: "That member is not suspended.",
+  report_done: "Done. The report is resolved and your note is in the action log.",
+  report_gone: "Another admin already resolved that report. Nothing changed.",
+  report_suspend_failed: "That member could not be suspended right now (already suspended or gone). Nothing changed.",
+  test_sent: "Test email sent. Check your own inbox.",
+  test_logged: "The test email was tried and did not go through. The email log shows the result.",
   suspended_no_invite: "That member is suspended, so their inviting stays paused. Restore them first.",
 };
 

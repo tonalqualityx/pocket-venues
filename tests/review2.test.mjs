@@ -197,7 +197,7 @@ test("photos: keys are random, sequential ids do not work, and a photo is served
   const rep = await newUser("photorep");
   await rep.post("/report", { type: "artist", id: b.id, reason: "spam", details: "x" });
   const rid = sql(`SELECT id FROM reports WHERE target_type = 'artist' AND target_id = ${b.id} ORDER BY id DESC LIMIT 1`)[0].id;
-  assert.equal((await (await adminUser()).post(`/admin/reports/${rid}/hide`, {})).status, 303);
+  assert.equal((await (await adminUser()).post(`/admin/reports/${rid}/act`, { action: "hide_profile", note: "Looked at it." })).status, 303);
   assert.equal((await fetch(`${BASE}/photo/${b.key}`)).status, 404, "moderator-hidden photo is not public");
   assert.equal((await owner.get(`/photo/${b.key}`)).status, 200);
 });
@@ -303,7 +303,7 @@ test("hellos: a profile that is hidden (by its owner or a moderator) cannot say 
   const rep = await newUser("modrep");
   await rep.post("/report", { type: "artist", id: art3.id, reason: "spam" });
   const rid = sql(`SELECT id FROM reports WHERE target_type = 'artist' AND target_id = ${art3.id} ORDER BY id DESC LIMIT 1`)[0].id;
-  await (await adminUser()).post(`/admin/reports/${rid}/hide`, {});
+  await (await adminUser()).post(`/admin/reports/${rid}/act`, { action: "hide_profile", note: "Looked at it." });
   const ven2 = await createVenue(h);
   const blocked = await m.post("/hello/new", { to: `v:${ven2.slug}`, from: `a:${art3.id}`, note: NOTE });
   assert.equal(blocked.status, 422, "a moderator-hidden profile cannot send");
@@ -414,9 +414,9 @@ test("reports: a reported hello keeps a snapshot; the admin sees the note and ca
   const mine = q.text.split('<article class="hello-row').slice(1).find((x) => x.includes(note));
   assert.ok(mine, "the note is on the admin page");
   assert.match(stripTags(mine), new RegExp(`Snap Sender ${tag}`), "sender profile shown");
-  assert.match(mine, /Hide sender profile/);
+  assert.match(mine, /Hide the sender/);
   // the sender deletes their profile: the evidence is still there
-  const rid = mine.match(/\/admin\/reports\/(\d+)\/hide-sender/)[1];
+  const rid = mine.match(/\/admin\/reports\/(\d+)\/act/)[1];
   assert.equal((await s.post(`/dashboard/artists/${art.id}/delete`, { confirm: "1" })).status, 303);
   const after = (await admin.get("/admin/reports?page=1")).text;
   assert.ok(after.includes(note), "the snapshot survives profile deletion");
@@ -430,8 +430,8 @@ test("reports: a reported hello keeps a snapshot; the admin sees the note and ca
   await r.post("/report", { type: "hello", id: hid2, reason: "spam" });
   const rid2 = sql(`SELECT id FROM reports WHERE target_type = 'hello' AND target_id = ${hid2}`)[0].id;
   assert.equal((await new Client().get(`/a/${art2.slug}`)).status, 200);
-  assert.equal((await r.post(`/admin/reports/${rid2}/hide-sender`, {})).status, 404, "only moderators");
-  assert.equal((await admin.post(`/admin/reports/${rid2}/hide-sender`, {})).status, 303);
+  assert.equal((await r.post(`/admin/reports/${rid2}/act`, { action: "hide_sender", note: "Looked at it." })).status, 404, "only moderators");
+  assert.equal((await admin.post(`/admin/reports/${rid2}/act`, { action: "hide_sender", note: "Looked at it." })).status, 303);
   assert.equal((await new Client().get(`/a/${art2.slug}`)).status, 404, "the sender's profile is hidden");
   assert.equal(sql(`SELECT resolved_at IS NOT NULL AS done FROM reports WHERE id = ${rid2}`)[0].done, 1);
   assert.equal(sql(`SELECT can_invite FROM users WHERE email = '${s2.email}'`)[0].can_invite, 0, "a hidden sender stops inviting too");

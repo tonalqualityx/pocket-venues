@@ -3,9 +3,10 @@ import { nowIso } from "./dates.js";
 /**
  * Send (or, in demo mode, log) an email. Never throws: a failed send is logged and returned.
  * Sign-in emails pass body=null for the log so a login link is never stored.
+ * force=true sends for real even in demo mode. Only the admin test email uses it, and only to the admin's own address.
  */
-export async function sendEmail(env, { kind, to, subject, text, html, logBody = true }) {
-  const demo = String(env.DEMO_MODE) === "true";
+export async function sendEmail(env, { kind, to, subject, text, html, logBody = true, force = false }) {
+  const demo = !force && String(env.DEMO_MODE) === "true";
   let mode = demo ? "demo" : "sent";
   if (!demo) {
     try {
