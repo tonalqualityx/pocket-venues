@@ -341,6 +341,7 @@ def main():
         # ---- behaviour checks on the real page, not just static markup ----
         behaviour(browser, states, aid, vid)
         initials_fit(browser, states)
+        tab_bar_checks(browser, states, v_main)
         for vp in VIEWPORTS:
             real_photo_upload(browser, vp)
         no_js_photo_upload(browser)
@@ -688,6 +689,79 @@ def initials_fit(browser, states):
                 fail(f"initials @{vp} {path}: {out[:3]}")
         ctx.close()
     print("  ok  initials fit" if not any(f.startswith("initials") for f in failures) else "  --  initials")
+
+
+def tab_bar_checks(browser, states, vslug):
+    """Signed-in navigation: the phone tab bar (visible and in view at 390, hidden at 1440, axe clean, above the Say hello bar)
+    and the desktop Me menu (opens with a click, axe clean)."""
+    print("== tab bar and Me menu")
+    in_view = """() => { const r = document.querySelector('nav.tabbar').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: window.innerHeight, height: r.height }; }"""
+    # phone, signed in
+    ctx = new_context(browser, "390", states["demo"])
+    pg = ctx.new_page()
+    go(pg, BASE + "/dashboard")
+    if not pg.is_visible("nav.tabbar[aria-label='You']"):
+        fail("tab bar not visible at 390")
+    else:
+        b = pg.evaluate(in_view)
+        if b["bottom"] > b["h"] + 0.5 or b["top"] < 0 or b["height"] < 44:
+            fail(f"tab bar not in view at 390: {b}")
+        if pg.locator("nav.tabbar a.tab").count() < 4:
+            fail("tab bar has fewer than four tabs")
+        if pg.locator("nav.tabbar a[aria-current='page']").count() != 1:
+            fail("tab bar should mark exactly one current tab on /dashboard")
+        pg.screenshot(path=str(SHOTS / "tabbar-dashboard-390.png"))
+        run_inplace_checks(pg, "tab bar signed in", "390", shot=False)
+        # the Me panel opens above the bar, stays in view and is axe clean
+        pg.click("nav.tabbar summary.me-summary")
+        if not pg.is_visible("nav.tabbar .me-panel a[href='/invites']"):
+            fail("tab bar Me panel did not open")
+        else:
+            pb = pg.evaluate("() => { const r = document.querySelector('nav.tabbar .me-panel').getBoundingClientRect(); const t = document.querySelector('nav.tabbar').getBoundingClientRect(); return { bottom: r.bottom, top: r.top, tabTop: t.top, w: window.innerWidth, right: r.right, left: r.left }; }")
+            if pb["bottom"] > pb["tabTop"] + 0.5 or pb["top"] < 0 or pb["left"] < 0 or pb["right"] > pb["w"]:
+                fail(f"Me panel not clear above the bar: {pb}")
+            pg.screenshot(path=str(SHOTS / "tabbar-me-open-390.png"))
+            run_inplace_checks(pg, "tab bar Me panel open", "390", shot=False)
+            pg.keyboard.press("Escape")
+            if pg.evaluate("document.querySelector('nav.tabbar details').open"):
+                fail("Escape did not close the Me panel")
+    # the profile page's Say hello bar must sit above the tab bar, both visible
+    go(pg, BASE + "/venues?radius=250")
+    slugs = re.findall(r'href="/v/([a-z0-9-]+)"', pg.content())
+    found = False
+    for sl in slugs[:8]:  # skip the member's own venues: owners get no Say hello bar
+        go(pg, BASE + f"/v/{sl}")
+        if pg.locator(".sticky-bar").count():
+            found = True
+            sb = pg.evaluate("() => { const a = document.querySelector('.sticky-bar').getBoundingClientRect(); const t = document.querySelector('nav.tabbar').getBoundingClientRect(); return { aBottom: a.bottom, tTop: t.top, aTop: a.top, h: window.innerHeight }; }")
+            if sb["aBottom"] > sb["tTop"] + 0.5 or sb["aTop"] < 0 or not pg.is_visible(".sticky-bar .btn"):
+                fail(f"Say hello bar sits under the tab bar: {sb}")
+            pg.screenshot(path=str(SHOTS / "tabbar-profile-390.png"))
+            break
+    if not found:
+        fail("no profile with a Say hello bar found to check against the tab bar")
+    ctx.close()
+    # desktop, signed in
+    ctx = new_context(browser, "1440", states["demo"])
+    pg = ctx.new_page()
+    go(pg, BASE + "/dashboard")
+    if pg.is_visible("nav.tabbar"):
+        fail("tab bar should be hidden at 1440")
+    pg.click("header details.me-menu-desktop summary")
+    if not pg.is_visible("header .me-panel a[href='/invites']") or not pg.is_visible("header .me-panel button:has-text('Sign out')"):
+        fail("desktop Me menu did not open with Invites and Sign out")
+    run_inplace_checks(pg, "desktop Me menu open", "1440", shot=False)
+    pg.screenshot(path=str(SHOTS / "desktop-me-menu-1440.png"))
+    pg.keyboard.press("Escape")
+    if pg.evaluate("document.querySelector('details.me-menu-desktop').open"):
+        fail("Escape did not close the desktop Me menu")
+    ctx.close()
+    ctx = new_context(browser, "1440")
+    pg = ctx.new_page()
+    go(pg, BASE + "/")
+    if pg.locator("nav.tabbar, details[data-me]").count():
+        fail("signed out visitor sees the member navigation")
+    ctx.close()
 
 
 def finish():

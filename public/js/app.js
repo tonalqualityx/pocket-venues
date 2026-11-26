@@ -38,6 +38,19 @@
     wide.addEventListener("change", function () { menu.removeAttribute("open"); });
   }
 
+  // Me menus: close on an outside click, on Escape (focus returns to the button) or when a link is chosen.
+  var meMenus = document.querySelectorAll("details[data-me]");
+  meMenus.forEach(function (m) {
+    m.addEventListener("click", function (e) { if (e.target.closest("a")) m.removeAttribute("open"); });
+    m.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && m.hasAttribute("open")) { m.removeAttribute("open"); var s = m.querySelector("summary"); if (s) s.focus(); }
+    });
+  });
+  document.addEventListener("click", function (e) {
+    meMenus.forEach(function (m) { if (m.hasAttribute("open") && !m.contains(e.target)) m.removeAttribute("open"); });
+  });
+  wide.addEventListener("change", function () { meMenus.forEach(function (m) { m.removeAttribute("open"); }); });
+
   // Word and character counters.
   function words(s) { return (s.trim().match(/\S+/g) || []).length; }
   document.querySelectorAll("textarea[data-max-words], textarea[data-max-chars]").forEach(function (ta) {

@@ -23,7 +23,7 @@ The pieces, if you want them one at a time:
 bash scripts/dev-reset.sh      # fresh local D1: migrate + 40,844 places + demo seed (stop wrangler dev first)
 bash scripts/dev-start.sh      # wrangler dev on 127.0.0.1:8787 in the background (pid in .wrangler/dev.pid)
 node --test tests/             # unit and server tests against the running server (includes the preview gate suite)
-/home/mike/Documents/Wright/.venv-qa/bin/python tests/browser/smoke.py   # Playwright + axe, screenshots to qa/shots/
+/home/mike/Documents/Wright/.venv-qa/bin/python tests/browser/smoke.py   # Playwright + axe over every page, plus the phone tab bar and Me menus; screenshots to qa/shots/
 bash scripts/dev-stop.sh       # stop it
 ```
 
@@ -47,7 +47,7 @@ src/routes/             one module per area; src/views/ layout, components, prof
 public/                 css, js (progressive enhancement), self-hosted fonts (OFL.txt included)
 scripts/                dev-reset/start/stop, places-sql.py, demo-seed.mjs
 seed/                   generated SQL (places.sql, demo.sql)
-tests/                  node:test suites (index.js makes `node --test tests/` work on Node 24+), browser/smoke.py, fixtures/ (real images made by Chromium)
+tests/                  node:test suites (index.js makes `node --test tests/` work on Node 24+; nav.test.mjs covers the signed-in tab bar and Me menu), browser/smoke.py (pages, tab bar, Me menus), fixtures/ (real images made by Chromium)
 ```
 
 ## Deploy

@@ -54,23 +54,59 @@ function navLinks(ctx, counts, mobile) {
   return links;
 }
 
-function accountLinks(ctx, counts, mobile) {
+const curAttr = (ctx, test) => (test(ctx.url.pathname) ? raw(' aria-current="page"') : "");
+const under = (p, path) => p === path || p.startsWith(path + "/");
+const countBadge = (n, what) => (n ? html`<span class="count"><span class="sr">${n} ${what}</span><span aria-hidden="true">${n}</span></span>` : "");
+
+function accountLinks(ctx, counts) {
+  // Signed out: exactly the old single Sign in link.
+  if (!ctx.user) return [html`<a class="btn btn-quiet" href="/signin">Sign in</a>`];
+  const cur = (path) => curAttr(ctx, (p) => under(p, path));
+  const links = [html`<a href="/dashboard/hellos"${cur("/dashboard/hellos")}>Hellos${countBadge(counts.hellos, "waiting")}</a>`];
+  if (counts.ownsVenue) links.push(html`<a href="/dashboard/alerts"${cur("/dashboard/alerts")}>Alerts${countBadge(counts.alerts, "new")}</a>`);
+  links.push(html`<a class="btn btn-quiet" href="/dashboard"${curAttr(ctx, (p) => p === "/dashboard")}>Dashboard</a>`);
+  links.push(meMenu(ctx, "me-menu-desktop"));
+  return links;
+}
+
+// The "Me" disclosure: Invites, Admin (admins only) and Sign out. A plain details element, so it works without JavaScript.
+function meMenu(ctx, cls) {
   const p = ctx.url.pathname;
-  const cur = (path) => (p === path || p.startsWith(path + "/") ? raw(' aria-current="page"') : "");
-  if (!ctx.user) return [html`<a class="btn ${mobile ? "btn-ghost" : "btn-quiet"}" href="/signin">Sign in</a>`];
-  const badge = (n, what) => (n ? html`<span class="count"><span class="sr">${n} ${what}</span><span aria-hidden="true">${n}</span></span>` : "");
-  return [
-    html`<a href="/dashboard/alerts"${cur("/dashboard/alerts")}>Alerts${badge(counts.alerts, "new")}</a>`,
-    html`<a href="/dashboard/hellos"${cur("/dashboard/hellos")}>Hellos${badge(counts.hellos, "waiting")}</a>`,
-    html`<a class="btn ${mobile ? "btn-ghost" : "btn-quiet"}" href="/dashboard"${cur("/dashboard") && p === "/dashboard" ? cur("/dashboard") : ""}>Dashboard</a>`,
-    html`<form class="inline" method="post" action="/signout">${csrfInput(ctx)}<button class="btn btn-link" type="submit">Sign out</button></form>`,
-  ];
+  const here = under(p, "/invites") || under(p, "/admin");
+  return html`<details class="me-menu ${cls}" data-me>
+    <summary class="me-summary"${here ? raw(' aria-current="page"') : ""}>${icon("user")}<span class="tab-label">Me</span></summary>
+    <div class="me-panel">
+      <a href="/invites"${curAttr(ctx, (q) => under(q, "/invites"))}>Invites</a>
+      ${ctx.user.is_admin ? html`<a href="/admin"${curAttr(ctx, (q) => under(q, "/admin"))}>Admin</a>` : ""}
+      <form class="inline" method="post" action="/signout">${csrfInput(ctx)}<button class="btn btn-link" type="submit">Sign out</button></form>
+    </div>
+  </details>`;
+}
+
+// Phone tab bar for signed-in members. Hidden from 900 px up by CSS.
+function tabBar(ctx, counts) {
+  const p = ctx.url.pathname;
+  const tab = (href, ic, label, current, badge = "") =>
+    html`<li><a class="tab" href="${href}"${current ? raw(' aria-current="page"') : ""}>${icon(ic)}<span class="tab-label">${label}</span>${badge}</a></li>`;
+  const find = counts.ownsVenue && !counts.ownsArtist ? "/artists" : "/venues";
+  const findHere = under(p, "/venues") || under(p, "/artists") || under(p, "/passing-through");
+  const meHere = under(p, "/invites") || under(p, "/admin");
+  return html`<nav class="tabbar" aria-label="You"><ul class="tabbar-list">
+    ${tab("/dashboard", "home", "Home", p === "/dashboard")}
+    ${tab(find, "search", "Find", findHere)}
+    ${tab("/dashboard/hellos", "mail", "Hellos", under(p, "/dashboard/hellos"), countBadge(counts.hellos, "waiting"))}
+    ${counts.ownsVenue ? tab("/dashboard/alerts", "bell", "Alerts", under(p, "/dashboard/alerts"), countBadge(counts.alerts, "new")) : ""}
+    <li class="tab-me-item">${meMenu(ctx, "me-menu-bar")}</li>
+  </ul></nav>`;
 }
 
 export async function page(ctx, opts) {
   const { title, description, body, scripts = [], bodyClass = "", status = 200, noindex = false, bar = "", accent = "", turnstile = false } = opts;
-  const counts = { alerts: 0, hellos: 0 };
+  const counts = { alerts: 0, hellos: 0, ownsVenue: false, ownsArtist: false };
   if (ctx.user) {
+    const own = await ctx.env.DB.prepare(`SELECT (SELECT COUNT(*) FROM venues WHERE user_id = ?1) AS v, (SELECT COUNT(*) FROM artists WHERE user_id = ?1) AS a`).bind(ctx.user.id).first();
+    counts.ownsVenue = (own?.v || 0) > 0;
+    counts.ownsArtist = (own?.a || 0) > 0;
     counts.alerts = await unseenAlertCount(ctx.env, ctx.user.id);
     const r = await ctx.env.DB.prepare(`SELECT COUNT(*) AS n FROM hellos WHERE to_user_id = ? AND status = 'pending'`).bind(ctx.user.id).first();
     counts.hellos = r?.n || 0;
@@ -91,7 +127,7 @@ ${noindex ? raw('<meta name="robots" content="noindex">') : ""}
 <link rel="preload" href="/fonts/Fraunces-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/css/app.css">
 </head>
-<body class="${bodyClass} ${accent ? "accent-" + accent : ""}">
+<body class="${bodyClass} ${accent ? "accent-" + accent : ""}${ctx.user ? " has-tabbar" : ""}">
 ${spriteSheet()}
 <a class="skip" href="#main">Skip to content</a>
 ${String(ctx.env.DEMO_MODE) === "true" ? html`<div class="proto-banner" role="note"><p>Prototype. Everything here is made up. Please don't enter real details.</p></div>` : ""}
@@ -99,13 +135,13 @@ ${String(ctx.env.DEMO_MODE) === "true" ? html`<div class="proto-banner" role="no
   <div class="wrap header-row">
     <a class="brand" href="/">${LOGO}<span class="brand-name">Pocket Venues</span></a>
     <nav class="nav-desktop" aria-label="Main">${navLinks(ctx, counts, false)}</nav>
-    <div class="header-actions nav-desktop">${accountLinks(ctx, counts, false)}</div>
+    <div class="header-actions nav-desktop">${accountLinks(ctx, counts)}</div>
     <div class="header-mobile">
-      ${ctx.user ? html`<a class="btn btn-quiet" href="/dashboard">Dashboard</a>` : html`<a class="btn btn-quiet" href="/signin">Sign in</a>`}
+      ${ctx.user ? "" : html`<a class="btn btn-quiet" href="/signin">Sign in</a>`}
       <details class="menu" data-menu>
         <summary class="menu-btn"><span class="sr">Menu</span><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></summary>
         <div class="menu-panel">
-          <nav aria-label="Menu">${navLinks(ctx, counts, true)}${ctx.user ? accountLinks(ctx, counts, true).slice(0, 2) : ""}${ctx.user ? html`<form class="inline" method="post" action="/signout">${csrfInput(ctx)}<button class="btn btn-link" type="submit">Sign out</button></form>` : ""}</nav>
+          <nav aria-label="Menu">${navLinks(ctx, counts, true)}</nav>
         </div>
       </details>
     </div>
@@ -114,6 +150,7 @@ ${String(ctx.env.DEMO_MODE) === "true" ? html`<div class="proto-banner" role="no
 ${notice ? html`<div class="wrap"><p class="notice" role="status">${icon("check")}<span>${notice}</span></p></div>` : ""}
 <main id="main" tabindex="-1">${body}</main>
 ${bar}
+${ctx.user ? tabBar(ctx, counts) : ""}
 <footer class="site-footer">
   <div class="wrap footer-grid">
     <div>
