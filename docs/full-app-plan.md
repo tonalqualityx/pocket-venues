@@ -376,7 +376,7 @@ Onboarding is on the standard tier because a draft profile must never reach a pu
 
 ## 11. Filed cards
 
-Filled in when the cards were filed (2026-11-25). Each card carries what, why, done when, its tier tag, `repo:pocket-venues` and the plan link, and each blocks "Full Pocket Venues app delivered on the private preview".
+Filled in when the cards were filed (phase 1 and the planning cards on 2026-11-25, phase 2 on 2026-11-26). Each card carries what, why, done when, its tier tag, `repo:pocket-venues` and the plan link, and each blocks "Full Pocket Venues app delivered on the private preview".
 
 | # | Card | Target |
 |---|---|---|
@@ -391,6 +391,13 @@ Filled in when the cards were filed (2026-11-25). Each card carries what, why, d
 | 1.9 | [Admin reports queue and email log](https://citadel.becomeindelible.com/tasks/1bfb1b5a-14b4-43c3-94a0-1bd9ef473579) | Dec 18 |
 | 1.10 | [Account page and blocked people](https://citadel.becomeindelible.com/tasks/03154cce-5262-41b4-9458-e41403eebda6) | Dec 21 |
 | P2 | [Plan and file Pocket Venues phase 2 build cards](https://citadel.becomeindelible.com/tasks/340071da-55ff-44de-b21b-733e004753de) | Jan 4, 2027 |
+| 2.1 | [Tabbed profile editors with a live preview](https://citadel.becomeindelible.com/tasks/4fbf958d-59df-4b2e-83ef-b3189e9016f4) | Dec 11 |
+| 2.2 | [Stepped onboarding with a safety step](https://citadel.becomeindelible.com/tasks/70112d7f-a6a0-4246-82f4-688406dd614e) | Jan 8, 2027 |
+| 2.3 | [Trust line, completeness count and a sticky Say hello bar](https://citadel.becomeindelible.com/tasks/7236f350-c09c-40af-9921-d6b93e42b8fa) | Jan 13, 2027 |
+| 2.4 | [Search summary, filter chips, filter sheet and date presets](https://citadel.becomeindelible.com/tasks/be013583-fec2-4fa3-be35-978eff17c39b) | Dec 16 |
+| 2.5 | [Saved artists and spaces with hearts](https://citadel.becomeindelible.com/tasks/fdf4914b-b601-4618-bcc2-40b46df61982) | Jan 22, 2027 |
+| 2.6 | [Tour editor in three steps with a range picker](https://citadel.becomeindelible.com/tasks/48aeb65e-1d6b-417b-a2ae-66c9a798181c) | Dec 21 |
+| 2.7 | [Hello safety line, report glosses and empty states](https://citadel.becomeindelible.com/tasks/abe4b4ab-41db-4f31-9785-8625b773b28d) | Feb 5, 2027 |
 | P3 | [Plan and file Pocket Venues phase 3 build cards](https://citadel.becomeindelible.com/tasks/e33588e7-952a-4b9c-b407-aec0e6e93f0a) | Feb 8, 2027 |
 
-The delivery card, [Full Pocket Venues app delivered on the private preview](https://citadel.becomeindelible.com/tasks/64f8bc03-f3e6-48ce-96af-d8ff1c8f5ef1), is blocked by all twelve and keeps its 2027-02-26 date, which is this plan's end date. All cards are filed on the project, whose dependencies only set order.
+The delivery card, [Full Pocket Venues app delivered on the private preview](https://citadel.becomeindelible.com/tasks/64f8bc03-f3e6-48ce-96af-d8ff1c8f5ef1), is blocked by all nineteen and keeps its 2027-02-26 date, which is this plan's end date. All cards are filed on the project, whose dependencies only set order. Every phase 2 card also blocks P3, and cards 2.1, 2.4 and 2.6 wait on P2.
