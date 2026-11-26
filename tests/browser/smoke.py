@@ -365,6 +365,7 @@ def main():
             hello_more_menu(browser, states, vp, waiting_hello, "waiting")
             hello_more_menu(browser, states, vp, accepted_hello, "accepted")
         tab_bar_checks(browser, states, v_main)
+        browse_sheet(browser)
         for vp in VIEWPORTS:
             real_photo_upload(browser, vp)
         no_js_photo_upload(browser)
@@ -533,12 +534,13 @@ def behaviour(browser, states, aid, vid):
     pg.wait_for_load_state("networkidle")
     if "/venues" not in pg.url:
         fail("phone menu link did not navigate")
-    # filters collapse behind a button on a phone
-    if pg.evaluate("document.querySelector('details.filters').open"):
-        fail("filters should be collapsed on a phone")
-    pg.click("summary.filters-toggle")
-    if not pg.is_visible("text=Kind of space"):
-        fail("filters did not open")
+    # filters sit behind the Filters chip on a phone (the sheet itself is checked in browse_sheet)
+    if pg.is_visible("details.filters"):
+        fail("filters should not sit open in the page on a phone")
+    pg.click("a.fchip-filters")
+    if not pg.is_visible("dialog.sheet[open] >> text=Kind of space"):
+        fail("filters did not open in the sheet")
+    pg.keyboard.press("Escape")
     # skip link is first tab stop and moves focus
     go(pg, BASE + "/artists")
     pg.keyboard.press("Tab")
@@ -580,6 +582,7 @@ def behaviour(browser, states, aid, vid):
         fail("juniper-hollow has no embed poster")
     # place autocomplete fills the datalist
     go(pg, BASE + "/venues")
+    pg.click("summary.searchsum-line")
     pg.fill("#near", "")
     pg.type("#near", "Burlin", delay=30)
     pg.wait_for_timeout(700)
@@ -905,6 +908,164 @@ def tab_bar_checks(browser, states, vslug):
     go(pg, BASE + "/")
     if pg.locator("nav.tabbar, details[data-me]").count():
         fail("signed out visitor sees the member navigation")
+    ctx.close()
+
+
+def browse_sheet(browser):
+    """Browse on a phone: the one-line search summary, the quick chips, the filters in a bottom sheet (a real dialog: focus in, Escape out,
+    focus back), the count on the sheet button, and the passing through date pills. axe runs with the sheet open."""
+    print("== browse sheet @390")
+    ctx = new_context(browser, "390")
+    pg = ctx.new_page()
+    errs = []
+    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+
+    def button_count():
+        t = pg.inner_text("dialog.sheet [data-show-button]").strip()
+        m = re.match(r"^Show (\d+) (venues?|artists?|stops?)$", t)
+        if m:
+            return int(m.group(1)), t
+        return (0, t) if re.match(r"^No (venues|artists|stops) match$", t) else (None, t)
+
+    def api_count(kind):
+        return pg.evaluate(
+            """async (kind) => { const f = document.querySelector('form[data-browse]'); const qs = new URLSearchParams(new FormData(f)); qs.set('kind', kind);
+                const r = await fetch('/api/count?' + qs); return (await r.json()).count; }""",
+            kind,
+        )
+
+    for kind, path in (("venues", "/venues?near=Burlington%2C+VT&radius=250"), ("artists", "/artists?near=Burlington%2C+VT&radius=250")):
+        go(pg, BASE + path)
+        # summary line: one line, closed, opens the editor
+        line = pg.locator("summary.searchsum-line")
+        if not line.is_visible() or not re.search(r"near Burlington, VT . 250 mi", line.inner_text()):
+            fail(f"{kind}: search summary line missing or wrong: {line.inner_text() if line.count() else None}")
+        if pg.is_visible("#near"):
+            fail(f"{kind}: place editor should be folded away on a phone")
+        line.click()
+        if not pg.is_visible("#near") or not pg.is_visible("#radius"):
+            fail(f"{kind}: summary did not open the place and radius editor")
+        run_inplace_checks(pg, f"{kind} search editor open", "390", shot=False)
+        line.click()
+        # chips: one scrolling row, every chip at least 44px high, none filled yet
+        chips = pg.locator("ul.fchips a.fchip")
+        if chips.count() < 4:
+            fail(f"{kind}: expected at least four chips, found {chips.count()}")
+        low = pg.evaluate("() => [...document.querySelectorAll('ul.fchips a.fchip')].map(e => Math.round(e.getBoundingClientRect().height)).filter(h => h < 44)")
+        if low:
+            fail(f"{kind}: chips under 44px high: {low}")
+        row = pg.evaluate("() => { const r = document.querySelector('ul.fchips'); return { sw: r.scrollWidth, cw: r.clientWidth, ox: getComputedStyle(r).overflowX }; }")
+        if row["ox"] != "auto":
+            fail(f"{kind}: chip row should scroll sideways ({row})")
+        if pg.locator("ul.fchips a.fchip.is-on").count():
+            fail(f"{kind}: a chip is filled with no filter set")
+        # a toggle chip filters by link, fills, and keeps its place
+        pg.click("ul.fchips a.fchip:has-text('All ages')")
+        pg.wait_for_load_state("load")
+        if "all_ages=1" not in pg.url:
+            fail(f"{kind}: All ages chip did not set the filter ({pg.url})")
+        on = pg.locator("ul.fchips a.fchip.is-on:has-text('All ages')")
+        if on.count() != 1 or on.get_attribute("aria-current") != "true":
+            fail(f"{kind}: All ages chip is not filled and flagged while its filter is set")
+        pg.screenshot(path=str(SHOTS / f"browse-{kind}-chips-390.png"))
+        # the sheet
+        trigger = pg.locator("a.fchip-filters")
+        trigger.focus()
+        trigger.click()
+        pg.wait_for_selector("dialog.sheet[open]")
+        inside = pg.evaluate("() => { const d = document.querySelector('dialog.sheet'); return d.contains(document.activeElement) && d.getAttribute('aria-labelledby') === 'sheet-title' && !!document.getElementById('sheet-title'); }")
+        if not inside:
+            fail(f"{kind}: focus did not move into the labelled sheet")
+        n0, t0 = button_count()
+        if n0 is None:
+            fail(f"{kind}: sheet button does not state a count: {t0!r}")
+        elif n0 != api_count(kind):
+            fail(f"{kind}: sheet button says {t0!r} but the count endpoint says {api_count(kind)}")
+        sheet_box = pg.evaluate("() => { const r = document.querySelector('dialog.sheet').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, h: window.innerHeight, w: window.innerWidth }; }")
+        if abs(sheet_box["bottom"] - sheet_box["h"]) > 1 or sheet_box["left"] > 1 or sheet_box["right"] < sheet_box["w"] - 1:
+            fail(f"{kind}: sheet is not docked to the bottom of the phone: {sheet_box}")
+        pg.screenshot(path=str(SHOTS / f"browse-{kind}-sheet-390.png"))
+        run_inplace_checks(pg, f"{kind} browse sheet open", "390", shot=False)
+        # the count follows the filters, and matches the endpoint for what is now checked
+        first_genre = pg.locator("dialog.sheet #fg-genre input").first
+        first_genre.check(force=True)
+        pg.wait_for_timeout(700)
+        n1, t1 = button_count()
+        if n1 is None or n1 != api_count(kind):
+            fail(f"{kind}: after a genre the sheet button says {t1!r}, the endpoint says {api_count(kind)}")
+        if n0 is not None and n1 is not None and n1 > n0:
+            fail(f"{kind}: adding a genre filter cannot add results ({n0} -> {n1})")
+        # Escape closes and focus returns to the chip that opened it
+        pg.keyboard.press("Escape")
+        if pg.locator("dialog.sheet[open]").count():
+            fail(f"{kind}: Escape did not close the sheet")
+        if not pg.evaluate("() => document.activeElement && document.activeElement.classList.contains('fchip-filters')"):
+            fail(f"{kind}: focus did not return to the Filters chip")
+        # a group chip opens the sheet at its group
+        pg.click("ul.fchips a.fchip:has-text('Genre')")
+        pg.wait_for_selector("dialog.sheet[open]")
+        if not pg.evaluate("() => document.querySelector('#fg-genre').contains(document.activeElement)"):
+            fail(f"{kind}: the Genre chip did not put focus in the genre group")
+        # Show N: submit from the sheet; the page lists the same number
+        want, _ = button_count()
+        pg.click("dialog.sheet [data-show-button]")
+        pg.wait_for_load_state("load")
+        if want:
+            m = re.search(r"(\d+)\s+(?:spaces?|artists?)\s+within", pg.inner_text(".result-count"))
+            if not m or int(m.group(1)) != want:
+                fail(f"{kind}: sheet said {want}, the page says {pg.inner_text('.result-count')!r}")
+        if "genre=" not in pg.url:
+            fail(f"{kind}: the genre picked in the sheet did not reach the URL ({pg.url})")
+        if pg.locator("ul.fchips a.fchip.is-on:has-text('Genre')").count() != 1:
+            fail(f"{kind}: the Genre chip is not filled after a genre was chosen")
+    # a zero result reads sensibly and stops the button
+    go(pg, BASE + "/venues?near=Fairbanks%2C+AK&radius=10")
+    pg.click("a.fchip-filters")
+    pg.wait_for_selector("dialog.sheet[open]")
+    pg.wait_for_timeout(300)
+    zt = pg.inner_text("dialog.sheet [data-show-button]").strip()
+    if zt != "No venues match" or not pg.is_disabled("dialog.sheet [data-show-button]"):
+        fail(f"zero results: unexpected sheet button {zt!r}")
+    pg.keyboard.press("Escape")
+    # passing through: the presets come first
+    go(pg, BASE + "/passing-through?near=Burlington%2C+VT&radius=250")
+    names = [t.strip() for t in pg.locator("ul.fchips a.fchip").all_inner_texts()]
+    if names[:4] != ["Filters", "This weekend", "Next 30 days", "Pick dates"]:
+        fail(f"passing through: pills out of order: {names}")
+    pg.click("ul.fchips a.fchip:has-text('This weekend')")
+    pg.wait_for_load_state("load")
+    if "from=" not in pg.url or "to=" not in pg.url or pg.locator("ul.fchips a.fchip.is-on:has-text('This weekend')").count() != 1:
+        fail(f"passing through: This weekend did not set and show the window ({pg.url})")
+    pg.click("ul.fchips a.fchip:has-text('Pick dates')")
+    pg.wait_for_selector("dialog.sheet[open]")
+    if not pg.evaluate("() => document.querySelector('#fg-dates').contains(document.activeElement)"):
+        fail("passing through: Pick dates did not put focus in the date window")
+    run_inplace_checks(pg, "passing through sheet open", "390", shot=False)
+    pg.screenshot(path=str(SHOTS / "browse-passing-sheet-390.png"))
+    pg.keyboard.press("Escape")
+    for e in errs:
+        fail(f"browse sheet: console error: {e[:200]}")
+    ctx.close()
+    # desktop keeps the side form: no sheet, no Filters chip; the summary line shows and opens the place editor
+    ctx = new_context(browser, "1440")
+    pg = ctx.new_page()
+    go(pg, BASE + "/venues?near=Burlington%2C+VT&radius=250")
+    if pg.locator("dialog.sheet").count() and pg.locator("dialog.sheet[open]").count():
+        fail("desktop: sheet should not be open")
+    if pg.is_visible("a.fchip-filters"):
+        fail("desktop: the Filters chip should be hidden (the side form is always shown)")
+    if not pg.is_visible("details.filters .filters-body"):
+        fail("desktop: the side form should be visible")
+    line = pg.locator("summary.searchsum-line")
+    if not line.is_visible() or not re.search(r"near Burlington, VT . 250 mi", line.inner_text()):
+        fail("desktop: the one-line search summary should show")
+    if pg.is_visible("#near"):
+        fail("desktop: the place editor should be folded under the summary line")
+    line.click()
+    if not pg.is_visible("#near") or not pg.is_visible("#radius"):
+        fail("desktop: the summary line did not open the place and radius editor")
+    run_inplace_checks(pg, "desktop search editor open", "1440", shot=False)
     ctx.close()
 
 

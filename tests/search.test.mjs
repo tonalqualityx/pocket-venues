@@ -59,7 +59,7 @@ test("radius search includes places inside the radius and excludes places outsid
   assert.equal(west.includes(ptor.name), true);
   assert.equal(west.includes(mont.name), false);
   // results are nearest first
-  const order = [...r250.matchAll(/ · (\d+) mi/g)].map((m) => Number(m[1]));
+  const order = [...r250.replace(/<summary class="searchsum-line">[\s\S]*?<\/summary>/g, "").matchAll(/ · (\d+) mi/g)].map((m) => Number(m[1]));
   assert.deepEqual(order, [...order].sort((x, y) => x - y), "sorted by distance");
 });
 

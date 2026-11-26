@@ -3,7 +3,7 @@ import { redirect, json } from "../lib/http.js";
 import { resolvePlace, defaultPlace, searchPlaces, placeLabel } from "../lib/geo.js";
 import { searchArtists, searchVenues, searchStops } from "../lib/queries.js";
 import { RADII, GENRES, GENRE_SET, LINEUPS, ARTIST_PAY, VENUE_TYPES, CAPACITY, SOUND, VENUE_PAY, label } from "../lib/options.js";
-import { fmtRange, fmtDay, today, isDate } from "../lib/dates.js";
+import { fmtRange, fmtDay, today, isDate, thisWeekend, nextDays } from "../lib/dates.js";
 import { page } from "../views/layout.js";
 import { artistCard, venueCard, pagination, emptyState, placeDatalist, icon, genreChips, artistMedia } from "../views/components.js";
 import { artistArt } from "../lib/art.js";
@@ -62,20 +62,52 @@ function tabs(active, ctx, c, radius) {
   return html`<nav aria-label="Browse by" class="tabs"><ul>${item("venues", qs("/venues"), "Venues")}${item("artists", qs("/artists"), "Artists")}${item("passing", qs("/passing-through"), "Passing through")}</ul></nav>`;
 }
 
-function group(legend, name, options, selected, type = "checkbox", tone = "") {
+function group(legend, name, options, selected, type = "checkbox", tone = "", id = "") {
   const sel = new Set([].concat(selected));
-  return html`<fieldset class="fgroup"><legend class="flabel">${legend}</legend><div class="choice-row">${Object.entries(options).map(([k, v]) => html`<label class="choice ${tone}"><input type="${type}" name="${name}" value="${k}" ${sel.has(k) ? raw("checked") : ""}><span>${v}</span></label>`)}</div></fieldset>`;
+  return html`<fieldset class="fgroup" ${id ? raw(`id="${id}"`) : ""}><legend class="flabel">${legend}</legend><div class="choice-row">${Object.entries(options).map(([k, v]) => html`<label class="choice ${tone}"><input type="${type}" name="${name}" value="${k}" ${sel.has(k) ? raw("checked") : ""}><span>${v}</span></label>`)}</div></fieldset>`;
 }
 const genreOpts = Object.fromEntries(GENRES.map((g) => [g, g]));
 const anyOf = (m) => ({ "": "Any", ...m });
 const toggle = (name, text, on) => html`<label class="choice"><input type="checkbox" name="${name}" value="1" ${on ? raw("checked") : ""}><span>${text}</span></label>`;
 
-function filtersShell(body, activeCount, clearHref) {
-  return html`<details class="filters" open data-filters>
+const NOUNS = { venues: ["venue", "venues"], artists: ["artist", "artists"], passing: ["stop", "stops"] };
+
+/** The full filters. A closed-by-script details on phones (the script turns it into the bottom sheet), the side form on desktop.
+ *  The submit button names the result count; the script keeps it current as filters change (see /api/count). */
+function filtersShell(body, activeCount, clearHref, kind, total) {
+  const [one, many] = NOUNS[kind];
+  return html`<details class="filters" id="filters" open data-filters>
     <summary class="filters-toggle">${icon("filter")}Filters${activeCount ? html` <span class="count">${activeCount}</span>` : ""}</summary>
-    <div class="filters-body">${body}<div class="filters-actions"><button class="btn btn-primary" type="submit">Show results</button>${activeCount ? html`<a class="btn btn-link" href="${clearHref}">Clear filters</a>` : ""}</div></div>
+    <div class="filters-body">${body}<div class="filters-actions"><button class="btn btn-primary" type="submit" data-show-button data-count="${total}" data-one="${one}" data-many="${many}">Show results</button>${activeCount ? html`<a class="btn btn-link" href="${clearHref}">Clear filters</a>` : ""}</div></div>
   </details>`;
 }
+
+/** One line that says what is being searched; it opens the place and radius editor. Open by default so desktop and no-JS show the editor;
+ *  the script closes it on phones (unless the place was not found). */
+function searchSummary(kind, c, radius, missed, pill) {
+  const word = kind === "venues" ? "Venues" : kind === "artists" ? "Artists" : "Passing through";
+  return html`<details class="searchsum" open data-searchsum ${missed ? raw("data-keep-open") : ""}>
+    <summary class="searchsum-line"><span class="searchsum-text">${icon("pin")}${word} near ${placeLabel(c)} · ${radius} mi</span><span class="searchsum-edit">Change</span></summary>
+    ${pill}
+  </details>`;
+}
+
+/** A sideways row of quick filters. Toggle chips are links that flip one filter (they work without JS); group chips link to that group in the
+ *  full filters and the script opens the sheet there. A chip that is on is filled and carries aria-current. */
+function chipRow(chips, activeCount) {
+  return html`<ul class="fchips" aria-label="Quick filters">
+    <li><a class="fchip fchip-filters" href="#filters" data-open-sheet aria-haspopup="dialog">${icon("filter")}Filters${activeCount ? html`<span class="count">${activeCount}<span class="sr"> on</span></span>` : ""}</a></li>
+    ${chips.map((ch) => html`<li><a class="fchip ${ch.on ? "is-on" : ""}" href="${ch.href}" ${ch.on ? raw('aria-current="true"') : ""} ${ch.sheet ? raw(`data-open-sheet="${ch.sheet}" aria-haspopup="dialog"`) : ""} ${ch.focus ? raw(`data-focus="${ch.focus}"`) : ""}>${ch.text}</a></li>`)}
+  </ul>`;
+}
+const toggleHref = (path, keep, name) => {
+  const p = new URLSearchParams(keep);
+  if (p.has(name)) p.delete(name);
+  else p.set(name, "1");
+  return `${path}?${p}`;
+};
+const toggleChip = (path, keep, name, text, on) => ({ href: toggleHref(path, keep, name), text, on });
+const genreChip = (genres) => ({ href: "#fg-genre", sheet: "fg-genre", text: genres.length === 0 ? "Genre" : genres.length === 1 ? `Genre: ${genres[0]}` : `Genres: ${genres.length}`, on: genres.length > 0 });
 
 function headline(kind, total, radius, c) {
   const noun = kind === "venues" ? (total === 1 ? "space" : "spaces") : kind === "artists" ? (total === 1 ? "artist" : "artists") : total === 1 ? "stop" : "stops";
@@ -102,11 +134,32 @@ function baseParams(c, radius, extra = {}) {
   return p;
 }
 
+// ---- the filters, read once and used by both the pages and the count ----
+const venueFilters = (q, radius, pg) => ({ radius, page: pg, genres: genresFrom(q), type: pick(q, "type", VENUE_TYPES), capacity: pick(q, "capacity", CAPACITY), sound: pick(q, "sound", SOUND), payment: pick(q, "payment", VENUE_PAY), stay: !!q.get("stay"), food: !!q.get("food"), piano: !!q.get("piano"), all_ages: !!q.get("all_ages") });
+const artistFilters = (q, radius, pg) => ({ radius, page: pg, genres: genresFrom(q), lineup: pick(q, "lineup", LINEUPS), payment: pick(q, "payment", ARTIST_PAY), all_ages: !!q.get("all_ages"), touring: !!q.get("touring") });
+const stopFilters = (q, radius, pg) => ({ radius, page: pg, genres: genresFrom(q), from: isDate(q.get("from")) ? q.get("from") : "", to: isDate(q.get("to")) ? q.get("to") : "" });
+const KINDS = {
+  venues: { filters: venueFilters, search: searchVenues },
+  artists: { filters: artistFilters, search: searchArtists },
+  passing: { filters: stopFilters, search: searchStops },
+};
+
+/** GET /api/count?kind=venues|artists|passing&<the same query the page takes>: how many results that query has.
+ *  It reads the place, radius and filters with the page's own code and runs the page's own search, so the number on the sheet button
+ *  is the number of results the page will show. */
+export async function countApi(ctx) {
+  const kind = ctx.url.searchParams.get("kind");
+  if (!Object.prototype.hasOwnProperty.call(KINDS, kind)) return json({ error: "kind" }, { status: 400 });
+  const { c, radius } = await center(ctx);
+  const res = await KINDS[kind].search(ctx.env, c, KINDS[kind].filters(ctx.url.searchParams, radius, 1));
+  return json({ count: res.total });
+}
+
 // ---- venues ----
 export async function venuesPage(ctx) {
   const { c, missed, radius, page: pg } = await center(ctx);
   const q = ctx.url.searchParams;
-  const f = { radius, page: pg, genres: genresFrom(q), type: pick(q, "type", VENUE_TYPES), capacity: pick(q, "capacity", CAPACITY), sound: pick(q, "sound", SOUND), payment: pick(q, "payment", VENUE_PAY), stay: !!q.get("stay"), food: !!q.get("food"), piano: !!q.get("piano"), all_ages: !!q.get("all_ages") };
+  const f = venueFilters(q, radius, pg);
   const res = await searchVenues(ctx.env, c, f);
   const active = f.genres.length + ["type", "capacity", "sound", "payment"].filter((k) => f[k]).length + ["stay", "food", "piano", "all_ages"].filter((k) => f[k]).length;
   const keep = baseParams(c, radius);
@@ -116,17 +169,19 @@ export async function venuesPage(ctx) {
   const body = html`<section class="wrap section browse">
     <h1 class="h2">Venues near ${placeLabel(c)}</h1>
     ${tabs("venues", ctx, c, radius)}
-    <form method="get" action="/venues" class="browse-form" data-autosubmit>
-      ${searchPill({ action: "/venues", c, radius, missed })}
+    <form method="get" action="/venues" class="browse-form" data-autosubmit data-browse data-kind="venues">
+      ${searchSummary("venues", c, radius, missed, searchPill({ action: "/venues", c, radius, missed }))}
+      ${chipRow([genreChip(f.genres), { href: "#fg-type", sheet: "fg-type", text: f.type ? VENUE_TYPES[f.type] : "Kind of space", on: !!f.type }, toggleChip("/venues", keep, "all_ages", "All ages", f.all_ages), toggleChip("/venues", keep, "stay", "A place to stay", f.stay)], active)}
+      <p class="sr" role="status" data-count-live></p>
       <div class="browse-layout">
         ${filtersShell(html`
-          ${group("Kind of space", "type", anyOf(VENUE_TYPES), f.type, "radio", "tone-venue")}
+          ${group("Kind of space", "type", anyOf(VENUE_TYPES), f.type, "radio", "tone-venue", "fg-type")}
           ${group("Room for", "capacity", anyOf(CAPACITY), f.capacity, "radio", "tone-venue")}
           ${group("Sound", "sound", anyOf(SOUND), f.sound, "radio", "tone-venue")}
           <fieldset class="fgroup"><legend class="flabel">They offer</legend><div class="choice-row">${toggle("stay", "A place to stay", f.stay)}${toggle("food", "Food", f.food)}${toggle("piano", "A piano", f.piano)}${toggle("all_ages", "All ages", f.all_ages)}</div></fieldset>
           ${group("Pay", "payment", anyOf(VENUE_PAY), f.payment, "radio", "tone-venue")}
-          ${group("Genres they like", "genre", genreOpts, f.genres, "checkbox", "tone-venue")}
-        `, active, `/venues?near=${encodeURIComponent(placeLabel(c))}&radius=${radius}`)}
+          ${group("Genres they like", "genre", genreOpts, f.genres, "checkbox", "tone-venue", "fg-genre")}
+        `, active, `/venues?near=${encodeURIComponent(placeLabel(c))}&radius=${radius}`, "venues", res.total)}
         <div class="results">
           ${headline("venues", res.total, radius, c)}
           <p class="muted small">We show towns, never street addresses. Nearest first.</p>
@@ -136,14 +191,14 @@ export async function venuesPage(ctx) {
     </form>
     ${placeDatalist()}
   </section>`;
-  return page(ctx, { title: `Venues near ${placeLabel(c)}`, description: "Find a living room, barn, backyard or cafe near you that hosts live music.", body, scripts: ["/js/places.js"] });
+  return page(ctx, { title: `Venues near ${placeLabel(c)}`, description: "Find a living room, barn, backyard or cafe near you that hosts live music.", body, scripts: ["/js/places.js", "/js/browse.js"] });
 }
 
 // ---- artists ----
 export async function artistsPage(ctx) {
   const { c, missed, radius, page: pg } = await center(ctx);
   const q = ctx.url.searchParams;
-  const f = { radius, page: pg, genres: genresFrom(q), lineup: pick(q, "lineup", LINEUPS), payment: pick(q, "payment", ARTIST_PAY), all_ages: !!q.get("all_ages"), touring: !!q.get("touring") };
+  const f = artistFilters(q, radius, pg);
   const res = await searchArtists(ctx.env, c, f);
   const active = f.genres.length + ["lineup", "payment"].filter((k) => f[k]).length + ["all_ages", "touring"].filter((k) => f[k]).length;
   const keep = baseParams(c, radius);
@@ -153,15 +208,17 @@ export async function artistsPage(ctx) {
   const body = html`<section class="wrap section browse">
     <h1 class="h2">Artists near ${placeLabel(c)}</h1>
     ${tabs("artists", ctx, c, radius)}
-    <form method="get" action="/artists" class="browse-form" data-autosubmit>
-      ${searchPill({ action: "/artists", c, radius, missed })}
+    <form method="get" action="/artists" class="browse-form" data-autosubmit data-browse data-kind="artists">
+      ${searchSummary("artists", c, radius, missed, searchPill({ action: "/artists", c, radius, missed }))}
+      ${chipRow([genreChip(f.genres), { href: "#fg-lineup", sheet: "fg-lineup", text: f.lineup ? LINEUPS[f.lineup] : "Lineup", on: !!f.lineup }, toggleChip("/artists", keep, "all_ages", "All ages", f.all_ages), toggleChip("/artists", keep, "touring", "Passing through soon", f.touring)], active)}
+      <p class="sr" role="status" data-count-live></p>
       <div class="browse-layout">
         ${filtersShell(html`
-          ${group("Lineup", "lineup", anyOf(LINEUPS), f.lineup, "radio", "tone-artist")}
+          ${group("Lineup", "lineup", anyOf(LINEUPS), f.lineup, "radio", "tone-artist", "fg-lineup")}
           ${group("Pay", "payment", anyOf(ARTIST_PAY), f.payment, "radio", "tone-artist")}
           <fieldset class="fgroup"><legend class="flabel">Also</legend><div class="choice-row">${toggle("touring", "Passing through soon", f.touring)}${toggle("all_ages", "All ages friendly", f.all_ages)}</div></fieldset>
-          ${group("Genres", "genre", genreOpts, f.genres, "checkbox", "tone-artist")}
-        `, active, `/artists?near=${encodeURIComponent(placeLabel(c))}&radius=${radius}`)}
+          ${group("Genres", "genre", genreOpts, f.genres, "checkbox", "tone-artist", "fg-genre")}
+        `, active, `/artists?near=${encodeURIComponent(placeLabel(c))}&radius=${radius}`, "artists", res.total)}
         <div class="results">
           ${headline("artists", res.total, radius, c)}
           <p class="muted small">Nearest first. Every artist lives in or near the town shown.</p>
@@ -171,7 +228,7 @@ export async function artistsPage(ctx) {
     </form>
     ${placeDatalist()}
   </section>`;
-  return page(ctx, { title: `Artists near ${placeLabel(c)}`, description: "Find musicians who play living rooms, barns and backyards near you.", body, scripts: ["/js/places.js"] });
+  return page(ctx, { title: `Artists near ${placeLabel(c)}`, description: "Find musicians who play living rooms, barns and backyards near you.", body, scripts: ["/js/places.js", "/js/browse.js"] });
 }
 
 // ---- passing through ----
@@ -189,12 +246,38 @@ function stopCard(s, more = 0) {
   </article>`;
 }
 
+/** "This weekend", "Next 30 days" (links that set the date window, presets first) and "Pick dates" (the custom window in the full filters). */
+function datePills(keep, from, to) {
+  const hrefFor = (w) => {
+    const p = new URLSearchParams(keep);
+    p.delete("page");
+    p.set("from", w.from);
+    p.set("to", w.to);
+    return `/passing-through?${p}`;
+  };
+  const clearHref = () => {
+    const p = new URLSearchParams(keep);
+    p.delete("from");
+    p.delete("to");
+    return `/passing-through?${p}`;
+  };
+  const weekend = thisWeekend();
+  const month = nextDays(30);
+  const isWeekend = from === weekend.from && to === weekend.to;
+  const isMonth = from === month.from && to === month.to;
+  const custom = !!(from || to) && !isWeekend && !isMonth;
+  return [
+    { href: isWeekend ? clearHref() : hrefFor(weekend), text: "This weekend", on: isWeekend },
+    { href: isMonth ? clearHref() : hrefFor(month), text: "Next 30 days", on: isMonth },
+    { href: "#fg-dates", sheet: "fg-dates", focus: "from", text: custom ? "Custom dates" : "Pick dates", on: custom },
+  ];
+}
+
 export async function passingPage(ctx) {
   const { c, missed, radius, page: pg } = await center(ctx);
   const q = ctx.url.searchParams;
-  const from = isDate(q.get("from")) ? q.get("from") : "";
-  const to = isDate(q.get("to")) ? q.get("to") : "";
-  const f = { radius, page: pg, genres: genresFrom(q), from, to };
+  const f = stopFilters(q, radius, pg);
+  const { from, to } = f;
   const res = await searchStops(ctx.env, c, f);
   const active = f.genres.length + (from ? 1 : 0) + (to ? 1 : 0);
   const keep = baseParams(c, radius);
@@ -205,13 +288,15 @@ export async function passingPage(ctx) {
     <h1 class="h2">Passing through near ${placeLabel(c)}</h1>
     <p class="lead lead-sm">Artists on the road post their dates here. If you have a room on the route, say hello.</p>
     ${tabs("passing", ctx, c, radius)}
-    <form method="get" action="/passing-through" class="browse-form" data-autosubmit>
-      ${searchPill({ action: "/passing-through", c, radius, missed })}
+    <form method="get" action="/passing-through" class="browse-form" data-autosubmit data-browse data-kind="passing">
+      ${searchSummary("passing", c, radius, missed, searchPill({ action: "/passing-through", c, radius, missed }))}
+      ${chipRow([...datePills(keep, from, to), genreChip(f.genres)], active)}
+      <p class="sr" role="status" data-count-live></p>
       <div class="browse-layout">
         ${filtersShell(html`
-          <fieldset class="fgroup"><legend class="flabel">Dates</legend><div class="date-pair"><div class="field"><label class="label" for="from">From</label><input class="input" type="date" id="from" name="from" value="${from}"></div><div class="field"><label class="label" for="to">To</label><input class="input" type="date" id="to" name="to" value="${to}"></div></div></fieldset>
-          ${group("Genres", "genre", genreOpts, f.genres, "checkbox", "tone-artist")}
-        `, active, `/passing-through?near=${encodeURIComponent(placeLabel(c))}&radius=${radius}`)}
+          <fieldset class="fgroup" id="fg-dates"><legend class="flabel">Dates</legend><div class="date-pair"><div class="field"><label class="label" for="from">From</label><input class="input" type="date" id="from" name="from" value="${from}"></div><div class="field"><label class="label" for="to">To</label><input class="input" type="date" id="to" name="to" value="${to}"></div></div></fieldset>
+          ${group("Genres", "genre", genreOpts, f.genres, "checkbox", "tone-artist", "fg-genre")}
+        `, active, `/passing-through?near=${encodeURIComponent(placeLabel(c))}&radius=${radius}`, "passing", res.total)}
         <div class="results">
           ${headline("passing", res.total, radius, c)}
           <p class="muted small">Soonest first. Only future dates show.</p>
@@ -221,7 +306,7 @@ export async function passingPage(ctx) {
     </form>
     ${placeDatalist()}
   </section>`;
-  return page(ctx, { title: `Passing through near ${placeLabel(c)}`, description: "Touring musicians and the dates they will be near you.", body, scripts: ["/js/places.js"] });
+  return page(ctx, { title: `Passing through near ${placeLabel(c)}`, description: "Touring musicians and the dates they will be near you.", body, scripts: ["/js/places.js", "/js/browse.js"] });
 }
 
 // ---- home ----

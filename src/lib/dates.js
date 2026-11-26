@@ -85,3 +85,27 @@ export function nowIso() {
 export function addMinutes(iso, min) {
   return new Date(new Date(iso).getTime() + min * 60000).toISOString();
 }
+
+const DAY_MS = 86400000;
+function plusDays(ymd, n) {
+  return new Date(Date.parse(ymd + "T00:00:00Z") + n * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** The "This weekend" window on passing through: Friday to Sunday. From Friday through Sunday it is today through that Sunday
+ *  (Friday is Fri to Sun, Saturday is Sat to Sun, Sunday is that day); Monday to Thursday it is the coming Friday through that Sunday.
+ *  Dates are US Eastern, like today(). */
+export function thisWeekend(now = new Date()) {
+  const t = today(now);
+  const dow = new Date(t + "T00:00:00Z").getUTCDay(); // 0 Sunday .. 6 Saturday
+  if (dow === 0) return { from: t, to: t };
+  if (dow === 6) return { from: t, to: plusDays(t, 1) };
+  if (dow === 5) return { from: t, to: plusDays(t, 2) };
+  const fri = plusDays(t, 5 - dow);
+  return { from: fri, to: plusDays(fri, 2) };
+}
+
+/** "Next 30 days": today through the day 30 days from today. */
+export function nextDays(n = 30, now = new Date()) {
+  const t = today(now);
+  return { from: t, to: plusDays(t, n) };
+}

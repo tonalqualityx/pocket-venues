@@ -36,6 +36,7 @@ add("GET", "/artists", browse.artistsPage);
 add("GET", "/venues", browse.venuesPage);
 add("GET", "/passing-through", browse.passingPage);
 add("GET", "/api/places", browse.placesApi);
+add("GET", "/api/count", browse.countApi);
 add("GET", "/a/:slug", prof.artistPage);
 add("GET", "/v/:slug", prof.venuePage);
 add("GET", "/t/:id", prof.tourViewPage);

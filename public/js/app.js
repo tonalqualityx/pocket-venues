@@ -1,7 +1,7 @@
 // Progressive enhancement only. Everything core works without this file.
 (function () {
   "use strict";
-  var wide = window.matchMedia("(min-width: 860px)");
+  var wide = window.matchMedia("(min-width: 900px)");
 
   // Move focus to an error summary so screen readers hear it.
   var summary = document.querySelector("[data-focus-me]");
