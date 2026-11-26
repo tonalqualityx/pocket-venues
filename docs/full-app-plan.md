@@ -15,11 +15,22 @@ Written 2026-11-25 for the Citadel project "Pocket Venues: the artist and venue 
 
 ## 2. Where the preview stands
 
-Full detail in `docs/inventory.md`. In short: public browse, profiles, tours and passing-through alerts, hellos, invites, Turnstile, photos (D1 until R2 is on), reports, a preview gate and demo mode are built. Admin has reports, invites, photos and the signup switch (`/admin/settings`, built 2026-11-25). The gate last ran green on 2026-11-01 (145 tests, 107 page checks); it has not been rerun since the Turnstile key and the settings page landed. The repo has no GitHub remote yet (card "Put the Pocket Venues repo on GitHub (private)").
+Full detail in `docs/inventory.md` (as of 2026-11-25, before phase 1). In short: public browse, profiles, tours and passing-through alerts, hellos, invites, Turnstile, photos (D1 until R2 is on), reports, a preview gate and demo mode are built.
+
+**Phase 1 is built** (2026-11-25 to 26, commits `e071076` to `c2b1de6`): signed-in navigation, the dashboard, the hellos inbox and hello page, hello and accept emails with the notification settings screen and the alerts set-up card, the account page with blocked people, and the admin home, members, settings, suspend and restore, action log, reports queue and email log. The gate is green on `c2b1de6`: 241 tests and 154 page checks. Things a phase 2 card needs to know:
+
+- Migrations `0005` to `0009` are committed but not applied to the preview database. The next free number is `0010`. The phase 3 final pass applies them all with the redeploy.
+- The Me menu (`meMenu()` in `src/views/layout.js`) holds Invites, Account, Notifications, Admin and Sign out. Saved joins it with card 2.5.
+- The dashboard's Getting started steps and each profile card's checklist live in `src/routes/dashboard.js`. Links ending `#alerts` open the venue editor at the top, because the editor has no alerts anchor; card 2.1 fixes that with its Touring alerts tab.
+- Report actions post to one route, `/admin/reports/:id/act`. The one-line glosses are `REPORT_GLOSS` in `src/lib/options.js`; the public report form does not show them yet (card 2.7).
+- A suspended member's profiles and tours carry `admin_hidden = 2`; restore clears only the 2s. Any new public list (Saved, the trust line's "Invited by") must leave out hidden and suspended members the same way the browse queries do.
+- `/admin/invites` still shows "Allow inviting" for a suspended member; the server refuses it. Left for the phase 3 final pass.
+- Real email delivery on the preview is unproven; the admin test send is the way to prove it.
+- The repo has no GitHub remote yet (card "Put the Pocket Venues repo on GitHub (private)").
 
 ## 3. Every feature of the full app, with its source
 
-Status: **built** (kept as is), **changes** (built, reworked in the phase named), **new** (phase named).
+Status: **built** (kept as is, or built in phase 1), **changes** (built, reworked in the phase named), **new** (phase named).
 
 ### Accounts and joining
 
@@ -29,7 +40,7 @@ Status: **built** (kept as is), **changes** (built, reworked in the phase named)
 | Invite-only signup; invited members invite others; 5 invites each | built | Mike, 2026-11-01: "Invite only to start. And what id like to do is invited users can also invite users"; Random Notes: "We could make the platform invite only to help foster built in trust?" |
 | Turnstile on sign-in and invites | built | Mike, 2026-11-01: "Can you set up turnstile and R2?" |
 | Stepped onboarding: role choice, then one question per screen per path, skippable photo, live preview at the end, safety guide step | new, phase 2 | SPEC section 3 (design-patterns section 3 "Onboarding" is binding; the prototype deviated to one form); Random Notes: safety resources ("bring 1 or 2 other people", "do not send money") |
-| Account page: change display name, email shown, notification settings, blocked people with Unblock | new, phase 1 | SPEC "Accounts" (display name set at first sign-in; the dashboard manages the account) and "Contact" (Block, which today has no way to see or undo) |
+| Account page: change display name, email shown, notification settings, blocked people with Unblock | built, phase 1 | SPEC "Accounts" (display name set at first sign-in; the dashboard manages the account) and "Contact" (Block, which had no way to see or undo before phase 1) |
 
 ### Profiles
 
@@ -57,8 +68,8 @@ Status: **built** (kept as is), **changes** (built, reworked in the phase named)
 | Feature | Status | Source |
 |---|---|---|
 | Hello from one of your profiles, Accept reveals contact both ways, Not this time, Block, one open hello per pair, 10 a day | built | SPEC "Contact = connection requests"; Mike, 2026-11-01: "1. I like your approach" |
-| Hellos inbox with states, counts, unread dots and a page per hello | changes, phase 1 | SPEC "Contact" (Dashboard > Hellos with Accept / Not this time / Block) |
-| Email when someone says hello and when your hello is accepted, with a setting to turn each off | new, phase 1 | SPEC section 1 (send_email for the app's mail); Mike, 2026-11-01: email sending on pocketvenues.com "4. Yes"; Mike, 2026-11-24, the goal above (a hello nobody hears about does not connect anyone) |
+| Hellos inbox with states, counts, unread dots and a page per hello | built, phase 1 (reworked) | SPEC "Contact" (Dashboard > Hellos with Accept / Not this time / Block) |
+| Email when someone says hello and when your hello is accepted, with a setting to turn each off | built, phase 1 | SPEC section 1 (send_email for the app's mail); Mike, 2026-11-01: email sending on pocketvenues.com "4. Yes"; Mike, 2026-11-24, the goal above (a hello nobody hears about does not connect anyone) |
 | Safety reminder and link in the hello composer | changes, phase 2 | design-patterns section 3 "Trust and safety" (binding); SPEC "Trust & safety" |
 
 ### Touring ("passing through")
@@ -68,7 +79,7 @@ Status: **built** (kept as is), **changes** (built, reworked in the phase named)
 | Tours with 2 to 30 stops, draw, the ask, needs; public Passing through page | built | Mike, 2026-11-01: "some artists may tour and be looking to gig as they pass through areas, so we may want a touring notification for venues." |
 | Venue alerts feed, per-artist mute, pause, daily email digest | built | same; SPEC "Passing through" |
 | Tour editor as three steps (route, dates per stop with a range picker, what you need) | changes, phase 2 | design-patterns section 3 "Passing through post" (binding) |
-| Alert settings gathered on the notification settings screen | changes, phase 1 | SPEC "Venue" (alerts on/off, radius, genres, pause) |
+| Alert settings gathered on the notification settings screen | built, phase 1 (reworked) | SPEC "Venue" (alerts on/off, radius, genres, pause) |
 
 ### Trust and safety
 
@@ -76,27 +87,27 @@ Status: **built** (kept as is), **changes** (built, reworked in the phase named)
 |---|---|---|
 | Report on every profile, tour and hello, 5 reasons, snapshot kept | built | SPEC "Trust & safety" |
 | `/safety`, `/faq`, `/about`; 18+ accounts; all-ages flags | built | SPEC "Trust & safety"; Random Notes (safety resources) |
-| Suspend and restore a member, with a reason, logged | new, phase 1 | Discovery Open Questions, safety: "preventing stalking and violence, handling inappropriate submissions"; Random Notes: safety "appears to be a struggle for many (arguably all?) platforms" |
-| Admin action log (who hid, suspended, dismissed or changed what, and why) | new, phase 1 | SPEC "Trust & safety" (report log, snapshots) and the settings log built 2026-11-25; Discovery safety question above |
+| Suspend and restore a member, with a reason, logged | built, phase 1 | Discovery Open Questions, safety: "preventing stalking and violence, handling inappropriate submissions"; Random Notes: safety "appears to be a struggle for many (arguably all?) platforms" |
+| Admin action log (who hid, suspended, dismissed or changed what, and why) | built, phase 1 | SPEC "Trust & safety" (report log, snapshots) and the settings log built 2026-11-25; Discovery safety question above |
 
 ### Admin section
 
 | Feature | Status | Source |
 |---|---|---|
-| Admin home listing every admin page with counts | new, phase 1 | Mike, 2026-11-24: "It obviously needs an admin section that allows us to change settings (like swap from invite only to self signup)." |
-| Signup switch, invite-only or open | built; screen changes, phase 1 | same |
-| More settings: invites per member, the default "near" place, use the visitor's location | new, phase 1 | same; SPEC section 1 and "Invites" (`INVITES_PER_MEMBER`, default near, `request.cf`) |
-| Members list and member page | new, phase 1 | same; SPEC "Invites" (admin sees who invited whom) |
-| Reports queue with open and resolved tabs | changes, phase 1 | SPEC "Trust & safety" (`/admin/reports`) |
+| Admin home listing every admin page with counts | built, phase 1 | Mike, 2026-11-24: "It obviously needs an admin section that allows us to change settings (like swap from invite only to self signup)." |
+| Signup switch, invite-only or open | built; screen reworked in phase 1 | same |
+| More settings: invites per member, the default "near" place, use the visitor's location | built, phase 1 | same; SPEC section 1 and "Invites" (`INVITES_PER_MEMBER`, default near, `request.cf`) |
+| Members list and member page | built, phase 1 | same; SPEC "Invites" (admin sees who invited whom) |
+| Reports queue with open and resolved tabs | built, phase 1 (reworked) | SPEC "Trust & safety" (`/admin/reports`) |
 | Invites admin, photos admin | built | SPEC "Invites", "Photos in R2" |
-| Email log, and a test email to the admin's own address | new, phase 1 | SPEC section 1 (demo mode logs mail to `email_log`); Mike, 2026-11-01, email sending "4. Yes" (real sending has never been tried, inventory "Repo and deploy") |
+| Email log, and a test email to the admin's own address | built, phase 1 | SPEC section 1 (demo mode logs mail to `email_log`); Mike, 2026-11-01, email sending "4. Yes" (real sending has never been tried, inventory "Repo and deploy") |
 
 ### Platform
 
 | Feature | Status | Source |
 |---|---|---|
-| Signed-in navigation: bottom tabs on phones, a menu on desktop | new, phase 1 | Mike, 2026-11-24: "There should be quite a bit there" (the new signed-in pages need a home); design-patterns section 4 (design at 390 first) |
-| Dashboard that leads with what needs you | changes, phase 1 | SPEC "Accounts" (dashboard manages all profiles); design-patterns section 3 "Account dashboard" |
+| Signed-in navigation: bottom tabs on phones, a menu on desktop | built, phase 1 | Mike, 2026-11-24: "There should be quite a bit there" (the new signed-in pages need a home); design-patterns section 4 (design at 390 first) |
+| Dashboard that leads with what needs you | built, phase 1 (reworked) | SPEC "Accounts" (dashboard manages all profiles); design-patterns section 3 "Account dashboard" |
 | Empty states that say what happened, why and what next, with one button | changes, phase 2 | design-patterns section 3 "Empty states" (binding) |
 | Photos in R2 | built in code; waits on Mike turning R2 on | Mike, 2026-11-01; card "Move Pocket Venues photos to R2" |
 | Preview gate, demo mode, noindex | built | SPEC section 1 |
@@ -166,7 +177,7 @@ New pages are marked **new**; reworked pages **changes**; the rest are built and
 Sample screens are in `research/shots-full-app/<stem>-desktop.png` and `-mobile.png` (signed-in and admin) and `research/shots/<stem>-*.png` (public, gitignored, on this machine). Each decision names the screen it follows and why.
 
 ### 6.1 Signed-in navigation [phase 1]
-- **Decision.** Signed-in phones get a bottom tab bar with five tabs: Home (dashboard), Find, Hellos, Alerts, Me. Each tab has an icon and a label, the current one in a pill, and a count badge on Hellos and Alerts. Alerts shows only when the member has a venue; with none, the bar has four tabs. Desktop keeps the current header and adds the same links plus a "Me" menu (Account, Invites, Saved, Admin for admins, Sign out; each link appears once its page exists). Visitors who are not signed in keep today's header and menu.
+- **Decision.** Signed-in phones get a bottom tab bar with five tabs: Home (dashboard), Find, Hellos, Alerts, Me. Each tab has an icon and a label, the current one in a pill, and a count badge on Hellos and Alerts. Alerts shows only when the member has a venue; with none, the bar has four tabs. Desktop keeps the current header and adds the same links plus a "Me" menu (Invites, Account, Notifications, Admin for admins, Sign out, as built in phase 1; Saved joins it with card 2.5). Visitors who are not signed in keep today's header and menu.
 - **Follows** `github-app-dashboard-home` and `circle-app-inbox-notifications` (floating tab bar, pill on the current tab, counts) and `calcom-app-inbox-bookings-list` (four tabs, More last).
 - **Why.** Phase 1 adds five signed-in pages. A bottom bar keeps the two daily jobs, answering hellos and alerts, one tap away on a phone, which design-patterns section 4 makes the first target. No floating add button: there is no single create action people repeat.
 
@@ -244,7 +255,7 @@ Sample screens are in `research/shots-full-app/<stem>-desktop.png` and `-mobile.
 - **Follows** `mighty-admin-members-list` (member table with joined and last active), `wordpress-playground-admin-users-search-filter` (columns drop away on a phone, the row keeps the name), `mighty-admin-invite-requests` (status as a column).
 
 ### 6.19 Reports [phase 1]
-- **Decision.** Tabs Open and Resolved. Each report shows the reason with its one-line gloss, who reported, when, and the snapshot. Actions sit in one menu: Hide this profile, Hide the sender, Suspend the member, Dismiss. Every action asks for a short note and lands in the action log; resolved reports show what was done and by whom.
+- **Decision.** Tabs Open and Resolved. Each report shows the reason with its one-line gloss, who reported, when, and the snapshot. Actions sit in one menu: Hide this profile, Hide the sender, Suspend the member, Dismiss. Every action asks for a short note and lands in the action log; resolved reports show what was done and by whom. As built, every action posts to one route, `/admin/reports/:id/act`.
 - **Follows** `mastodon-moderation-report` (reasons with a gloss) and `calcom-app-inbox-bookings-list` (one menu, the risky action last).
 
 ### 6.20 Email log [phase 1]
@@ -288,7 +299,7 @@ These keep their current layout. Each follows its own preview screen (`qa/shots/
 | `invite_only` | Invite-only or Open (confirm to open) | `INVITE_ONLY` var, "true" | invite-only | built 2026-11-25; Mike, 2026-11-24 |
 | `invites_per_member` | number 0 to 20 | `INVITES_PER_MEMBER` var, 5 | the var's value; 0 means members cannot invite (admins still can) | SPEC "Invites"; Mike, 2026-11-01 (members invite) |
 | `default_place` | place autocomplete | `DEFAULT_PLACE` var, "Burlington, VT" | the var's value | SPEC section 1 |
-| `use_visitor_location` | on or off | `USE_CF_GEO` var, off | off | SPEC section 1 (`request.cf`) |
+| `use_visitor_location` | on or off | `USE_CF_GEO` var, off | the var's value (off at its default), as built in card 1.8 | SPEC section 1 (`request.cf`) |
 
 Each new setting is one more entry in `SETTING_DEFS` (`src/lib/settings.js`), so the page renders it. Caps on hellos, reports, photos and profiles stay code constants: changing them is rare and a bad value could open abuse.
 
@@ -297,16 +308,17 @@ Suspending a member: their sessions end, sign-in answers like any unknown addres
 
 ## 8. Data model changes
 
-New migrations, one per card that needs one. Each takes the next free number (from `0005`) in the order the cards land, so the names below carry `NNNN`. Nothing drops a table or a column. Every migration runs on the preview database only after `qa.sh` is green.
+New migrations, one per card that needs one. Each takes the next free number in the order the cards land. Phase 1 used `0005` to `0009`; phase 2 and 3 names carry `NNNN` and start at `0010`. Nothing drops a table or a column. Every migration runs on the preview database only after `qa.sh` is green.
 
 | Migration | Card (phase) | Changes |
 |---|---|---|
-| `NNNN_hello_seen.sql` | Hellos inbox (1) | `hellos.seen_at` (recipient opened it), `hellos.sender_seen_at` (sender saw the answer); index on `(to_user_id, seen_at)` |
-| `NNNN_notifications.sql` | Email notices (1) | `users.email_hellos` (1), `users.email_accepts` (1), `users.email_digest` (1); `email_log` already has `kind` and `mode`, so the new kinds `hello` and `accepted` need no column |
-| `NNNN_last_seen.sql` | Admin home and members (1) | `users.last_seen_at`, set at most once an hour per member |
-| `NNNN_suspend.sql` | Suspend (1) | `users.suspended_at`, `users.suspended_reason`, `users.suspended_by`; table `admin_log` (id, admin_user_id, action, target_type, target_id, note, created_at) |
-| `NNNN_saves.sql` | Saved (2) | table `saves` (user_id, target_type, target_id, created_at; primary key on all three but the date) |
-| `NNNN_onboarding.sql` | Onboarding (2) | `users.onboarded_at`; draft profiles use the existing `status` with a new value `draft`, shown only to the owner |
+| `0005_last_seen.sql` | Admin home and members (1, built) | `users.last_seen_at`, set at most once an hour per member |
+| `0006_suspend.sql` | Suspend (1, built) | `users.suspended_at`, `users.suspended_reason`, `users.suspended_by`; table `admin_log` (id, admin_user_id, action, target_type, target_id, note, created_at) |
+| `0007_reports_queue.sql` | Reports queue and email log (1, built) | `reports.resolved_by`, `reports.resolution`, `reports.resolution_note`, backfilled from `admin_log`; indexes for the resolved tab and the email log |
+| `0008_hello_seen.sql` | Hellos inbox (1, built) | `hellos.seen_at` (recipient opened it), `hellos.sender_seen_at` (sender saw the answer) |
+| `0009_notifications.sql` | Email notices (1, built) | `users.email_hellos`, `users.email_accepts`, `users.email_digest` (all 1), `users.alerts_card_dismissed_at` |
+| `NNNN_onboarding.sql` | Onboarding (2.2) | `users.onboarded_at`; draft profiles use the existing `status` with a new value `draft`, shown only to the owner |
+| `NNNN_saves.sql` | Saved (2.5) | table `saves` (user_id, target_type, target_id, created_at; primary key on all three but the date) |
 | `NNNN_medium.sql` | Medium (3) | `artists.medium` TEXT NOT NULL DEFAULT 'music' (music, comedy, theatre, spoken_word, other) |
 
 Settings in section 7.2 need no migration (key and value rows). The map needs no table: it draws `places` lat and lng over a US outline SVG generated once by a script from the Census cartographic boundary file (public domain, in the repo as data, not a package).
@@ -322,7 +334,7 @@ Settings in section 7.2 need no migration (key and value rows). The map needs no
 
 Dates are targets for a lower-priority side project; the two-week Dox check reads where it has stalled and does not set the pace. The plan ends on **2027-02-26**, the delivery date already on "Full Pocket Venues app delivered on the private preview".
 
-### Phase 1: the signed-in core and the admin section (filed now, target 2026-12-23)
+### Phase 1: the signed-in core and the admin section (built 2026-11-25 to 26; target was 2026-12-23)
 
 | # | Card | Tier | After |
 |---|---|---|---|
@@ -341,14 +353,21 @@ Dates are targets for a lower-priority side project; the two-week Dox check read
 
 Card links are in section 11.
 
-### Phase 2: joining, editing and finding (cards filed by P2, target 2027-02-05)
-- Stepped onboarding with the safety step and "You're in" (6.10; the onboarding migration)
-- Tabbed profile editors with the live preview and edit on the photo (6.9)
-- Trust line with Invited by, completeness on profile cards, sticky Say hello bar (6.12)
-- Saved hearts and the Saved page (6.14; the saves migration)
-- Search summary, chips, filter sheet with count, Passing through date pills (6.11)
-- Tour editor in three steps with the range picker (6.13)
-- Hello composer safety line (6.4), the report form glosses (6.22) and the empty-state pass (6.15)
+### Phase 2: joining, editing and finding (cards filed by P2 on 2026-11-26, target 2027-02-05)
+
+Filed in this order so that each card builds on the code the one before it leaves. The editor comes first because onboarding reuses its tab sections; Saved comes after the profile pages and browse cards it puts a heart on; the empty-state pass comes last because it touches every list, Saved included.
+
+| # | Card | Plan | Tier | After |
+|---|---|---|---|---|
+| 2.1 | Pocket Venues: tabbed profile editors with a live preview | 6.9 | reasoning | P2 |
+| 2.2 | Pocket Venues: stepped onboarding with a safety step | 6.10; the onboarding migration | standard | 2.1 |
+| 2.3 | Pocket Venues: trust line, completeness count and a sticky Say hello bar | 6.12; section 3 Profiles | reasoning | 2.1 |
+| 2.4 | Pocket Venues: search summary, filter chips, filter sheet and date presets | 6.11 (not the map) | reasoning | P2 |
+| 2.5 | Pocket Venues: saved artists and spaces with hearts | 6.14; the saves migration | reasoning | 2.3, 2.4 |
+| 2.6 | Pocket Venues: tour editor in three steps with a range picker | 6.13 | reasoning | P2 |
+| 2.7 | Pocket Venues: hello safety line, report glosses and empty states | 6.4, 6.22, 6.15 | reasoning | 2.2, 2.5, 2.6 |
+
+Onboarding is on the standard tier because a draft profile must never reach a public page, search, an alert or Saved. Every phase 2 card blocks P3 and the delivery card.
 
 ### Phase 3: the map and the last pieces (cards filed by P3, target 2027-02-24)
 - US outline SVG built from Census data by a script, and the map view on browse with town-level circles (6.11; section 8)
