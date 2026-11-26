@@ -86,7 +86,7 @@ test("Hellos shows a waiting badge with screen reader text, and no badge at zero
   assert.match(header(after.text), /Hellos<span class="count"><span class="sr">1 waiting<\/span>/);
 });
 
-test("the Me menu: Invites and Sign out for members, Admin only for admins, on the bar and in the header", async () => {
+test("the Me menu: Invites, Account and Sign out for members, Admin only for admins, on the bar and in the header", async () => {
   const demo = await demoUser();
   const admin = await adminUser();
   for (const [who, isAdmin] of [[demo, false], [admin, true]]) {
@@ -98,7 +98,9 @@ test("the Me menu: Invites and Sign out for members, Admin only for admins, on t
       assert.match(m, /href="\/invites"/);
       assert.match(m, /<form class="inline" method="post" action="\/signout">[\s\S]*name="_csrf"[\s\S]*Sign out/);
       assert.equal(/href="\/admin"/.test(m), isAdmin);
-      assert.doesNotMatch(m, /href="\/(account|saved)"/);
+      assert.match(m, /href="\/account"/);
+      assert.match(m, /href="\/account\/notifications"/);
+      assert.doesNotMatch(m, /href="\/saved"/);
     }
   }
 });

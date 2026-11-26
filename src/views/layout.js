@@ -39,6 +39,8 @@ export const NOTICES = {
   test_logged: "The test email was tried and did not go through. The email log shows the result.",
   suspended_no_invite: "That member is suspended, so their inviting stays paused. Restore them first.",
   notifications_saved: "Saved. Your email choices are updated.",
+  name_saved: "Saved. Your name is updated.",
+  unblocked: "Unblocked. They can send you hellos again.",
   alerts_saved: "Saved. Touring alerts for that space are updated.",
 };
 
@@ -71,7 +73,7 @@ function accountLinks(ctx, counts) {
   return links;
 }
 
-// The "Me" disclosure: Invites, Notifications, Admin (admins only) and Sign out. A plain details element, so it works without JavaScript.
+// The "Me" disclosure: Invites, Account, Notifications, Admin (admins only) and Sign out. A plain details element, so it works without JavaScript.
 function meMenu(ctx, cls) {
   const p = ctx.url.pathname;
   const here = under(p, "/invites") || under(p, "/admin") || under(p, "/account");
@@ -79,6 +81,7 @@ function meMenu(ctx, cls) {
     <summary class="me-summary"${here ? raw(' aria-current="page"') : ""}>${icon("user")}<span class="tab-label">Me</span></summary>
     <div class="me-panel">
       <a href="/invites"${curAttr(ctx, (q) => under(q, "/invites"))}>Invites</a>
+      <a href="/account"${curAttr(ctx, (q) => q === "/account" || (under(q, "/account") && !under(q, "/account/notifications")))}>Account</a>
       <a href="/account/notifications"${curAttr(ctx, (q) => under(q, "/account/notifications"))}>Notifications</a>
       ${ctx.user.is_admin ? html`<a href="/admin"${curAttr(ctx, (q) => under(q, "/admin"))}>Admin</a>` : ""}
       <form class="inline" method="post" action="/signout">${csrfInput(ctx)}<button class="btn btn-link" type="submit">Sign out</button></form>

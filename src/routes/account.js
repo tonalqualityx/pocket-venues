@@ -1,4 +1,5 @@
-// Notification settings (plan 6.6): /account/notifications. One switch per email, each with one sentence, then one block per
+// The account hub (plan 6.7): /account is a flat list of rows, each opening one screen (name, notifications, blocked people),
+// with the email shown locked and Sign out as the last row. Then notification settings (plan 6.6): /account/notifications. One switch per email, each with one sentence, then one block per
 // venue with its touring alert controls (the same fields as the venue editor, saved the same way and reconciled at once).
 import { html, raw } from "../lib/html.js";
 import { redirect } from "../lib/http.js";
@@ -8,7 +9,7 @@ import { Fields } from "../lib/validate.js";
 import { computeAlerts } from "../lib/alerts.js";
 import { myVenues, ownedVenue } from "../lib/queries.js";
 import { page, notFound } from "../views/layout.js";
-import { csrfInput, checkField, choiceGroup, genreOptions, errorSummary, icon } from "../views/components.js";
+import { csrfInput, checkField, choiceGroup, genreOptions, errorSummary, icon, textField } from "../views/components.js";
 import { mutation, requireUser, idParam } from "./util.js";
 
 /** The member's email switches, in screen order. key = the users column. */
@@ -102,4 +103,83 @@ export async function venueAlertsSave(ctx) {
     .bind(alerts_on, alert_radius, JSON.stringify(alert_genres), alerts_paused, nowIso(), v.id, ctx.user.id).run();
   await computeAlerts(ctx.env, { venueId: v.id });
   return redirect(`/account/notifications?notice=alerts_saved#venue-${v.id}`);
+}
+
+// ---- the hub (plan 6.7) ----
+const chevron = icon("arrow", "row-chevron");
+
+export async function accountPage(ctx) {
+  const u = requireUser(ctx);
+  const n = (await ctx.env.DB.prepare(`SELECT COUNT(*) AS n FROM blocks WHERE blocker_user_id = ?`).bind(u.id).first())?.n || 0;
+  const row = (href, title, value) => html`<li><a class="settings-row" href="${href}"><span class="settings-title">${title}</span><span class="settings-value muted">${value}</span>${chevron}</a></li>`;
+  const body = html`<section class="wrap narrow section">
+    <h1 class="h1">Account</h1>
+    <p class="lead lead-sm">Your details and choices, one screen each.</p>
+    <ul class="settings-list" data-account-list>
+      ${row("/account/name", "Name", u.display_name || "Add your name")}
+      <li class="settings-row is-locked" data-locked="email"><span class="settings-title">Email</span><span class="settings-value">${u.email}</span><span class="settings-lock muted">${icon("lock")}Write to us to change it</span></li>
+      ${row("/account/notifications", "Notifications", "Emails and touring alerts")}
+      ${row("/account/blocked", "Blocked people", n ? `${n} blocked` : "No one blocked")}
+      <li class="settings-row settings-signout"><form class="inline" method="post" action="/signout">${csrfInput(ctx)}<button class="btn btn-link" type="submit">Sign out</button></form></li>
+    </ul>
+  </section>`;
+  return page(ctx, { title: "Account", body, noindex: true });
+}
+
+// ---- name ----
+function nameView(ctx, values = {}, errors = {}) {
+  const body = html`<section class="wrap narrow section">
+    <p class="muted"><a href="/account">Back to Account</a></p>
+    <h1 class="h1">Name</h1>
+    <form class="form-section stack" method="post" action="/account/name" novalidate>
+      ${csrfInput(ctx)}
+      ${errorSummary(errors)}
+      ${textField({ name: "display_name", label: "What should people call you?", value: values.display_name ?? ctx.user.display_name ?? "", autocomplete: "name", required: true, maxlength: 60, error: errors.display_name, hint: "Your first name is fine. Hosts show up as Hosted by and your first name." })}
+      <p><button class="btn btn-primary" type="submit">Save name</button></p>
+    </form>
+  </section>`;
+  return page(ctx, { title: "Name", body, noindex: true, status: Object.keys(errors).length ? 422 : 200 });
+}
+
+export async function namePage(ctx) {
+  requireUser(ctx);
+  return nameView(ctx);
+}
+
+/** The display name lives in users.display_name, the same column /welcome sets, with the same 2 to 60 character check. */
+export async function nameSave(ctx) {
+  const form = await mutation(ctx);
+  const f = new Fields(form);
+  const name = f.text("display_name", { label: "your name", min: 2, max: 60, required: true });
+  if (!f.ok) return nameView(ctx, f.values, f.errors);
+  await ctx.env.DB.prepare(`UPDATE users SET display_name = ? WHERE id = ?`).bind(name, ctx.user.id).run();
+  return redirect("/account?notice=name_saved");
+}
+
+// ---- blocked people ----
+export async function blockedPage(ctx) {
+  const u = requireUser(ctx);
+  const { results } = await ctx.env.DB.prepare(
+    `SELECT b.blocked_user_id AS id, u.display_name AS name FROM blocks b JOIN users u ON u.id = b.blocked_user_id
+     WHERE b.blocker_user_id = ? ORDER BY b.created_at DESC, b.blocked_user_id DESC`
+  ).bind(u.id).all();
+  const body = html`<section class="wrap narrow section">
+    <p class="muted"><a href="/account">Back to Account</a></p>
+    <h1 class="h1">Blocked people</h1>
+    <p class="lead lead-sm">People you blocked cannot send you hellos, and they stay out of your alerts. Unblocking lets them find you again.</p>
+    ${results.length
+      ? html`<ul class="settings-list" data-blocked-list>${results.map((b) => html`<li class="settings-row" data-blocked="${b.id}"><span class="settings-title">${b.name || "A member"}</span>
+          <form class="inline" method="post" action="/account/blocked/${b.id}/unblock">${csrfInput(ctx)}<button class="btn btn-quiet" type="submit" aria-label="Unblock ${b.name || "this member"}">Unblock</button></form></li>`)}</ul>`
+      : html`<p class="empty muted" data-blocked-empty>You have not blocked anyone.</p>`}
+  </section>`;
+  return page(ctx, { title: "Blocked people", body, noindex: true });
+}
+
+/** Unblock removes only a row whose blocker is the signed-in member. The blocker never comes from the request, only the blocked id in the path. */
+export async function unblock(ctx) {
+  await mutation(ctx);
+  const id = idParam(ctx.params.id);
+  if (!id) return notFound(ctx);
+  const res = await ctx.env.DB.prepare(`DELETE FROM blocks WHERE blocker_user_id = ? AND blocked_user_id = ?`).bind(ctx.user.id, id).run();
+  return redirect(res.meta?.changes ? "/account/blocked?notice=unblocked" : "/account/blocked");
 }

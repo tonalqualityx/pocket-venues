@@ -723,3 +723,17 @@ select.sp-input { cursor: pointer; }
 .setup-card > div { flex: 1; }
 .setup-close { flex: none; align-self: flex-start; }
 .setup-close .btn { color: var(--ink); }
+
+/* Account hub (plan 6.7): a flat list of rows, each opening one screen. The locked email row is greyed and not a link. */
+.settings-list { list-style: none; padding: 0; margin: 0 0 24px; display: flex; flex-direction: column; gap: 10px; }
+.settings-row { display: flex; align-items: center; gap: 4px 16px; flex-wrap: wrap; min-height: 56px; padding: 10px 18px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; color: var(--ink); text-decoration: none; }
+a.settings-row:hover { background: var(--sand); }
+a.settings-row:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.settings-title { font-weight: 600; flex: 1 1 140px; }
+.settings-value { flex: 2 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.row-chevron { flex: none; width: 20px; height: 20px; color: var(--ink-2); }
+.settings-row.is-locked { background: var(--sand); color: var(--ink); border-style: dashed; }
+.settings-row.is-locked .settings-value { color: var(--ink-2); }
+.settings-lock { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 100%; font-size: 15px; }
+.settings-signout form { margin: 0; }
+.settings-signout .btn-link { min-height: 44px; padding: 0; }

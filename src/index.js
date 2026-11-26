@@ -90,6 +90,11 @@ add("POST", "/hello/new", hellos.helloSend);
 add("GET", "/report", (ctx) => hellos.reportPage(ctx));
 add("POST", "/report", hellos.reportPost);
 
+add("GET", "/account", account.accountPage);
+add("GET", "/account/name", account.namePage);
+add("POST", "/account/name", account.nameSave);
+add("GET", "/account/blocked", account.blockedPage);
+add("POST", "/account/blocked/:id/unblock", account.unblock);
 add("GET", "/account/notifications", account.notificationsPage);
 add("POST", "/account/notifications", account.notificationsSave);
 add("POST", "/account/notifications/venues/:id", account.venueAlertsSave);
