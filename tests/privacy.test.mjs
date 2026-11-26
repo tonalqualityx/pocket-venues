@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { newUser, createArtist, createVenue, Client, stripTags, rnd, BASE } from "./helpers.mjs";
+import { firstHelloId, helloIds } from "./helpers.mjs";
 
 const PUBLIC_PAGES = ["/", "/venues?radius=250", "/venues?radius=250&page=2", "/artists?radius=250", "/passing-through?radius=250", "/about", "/safety", "/faq", "/api/places?q=mont"];
 
@@ -68,26 +69,28 @@ test("contact details stay hidden until a hello is accepted, and then only the t
 
   // Sender's Sent tab while pending: no contact value.
   const sentTab = await a.get("/dashboard/hellos?tab=sent");
-  assert.match(stripTags(sentTab.text), /Waiting for a reply/);
+  assert.match(stripTags(sentTab.text), /Waiting/);
   assert.equal(sentTab.text.includes(hContact), false, "unaccepted sender never sees the contact value");
   // Recipient while pending: sees the note and sender profile, not the sender's contact.
   const inbox = await h.get("/dashboard/hellos");
   assert.match(inbox.text, /We would love to play your room/);
   assert.equal(inbox.text.includes(aContact), false, "recipient does not see the sender's contact before accepting");
-  const hid = inbox.text.match(/\/dashboard\/hellos\/(\d+)\/accept/)[1];
+  const hid = await firstHelloId(h);
+  const pending = await h.get(`/dashboard/hellos/${hid}`);
+  assert.equal(pending.text.includes(aContact), false, "the hello page does not show the sender's contact before accepting");
 
   const acc = await h.post(`/dashboard/hellos/${hid}/accept`, {});
   assert.equal(acc.status, 303);
-  const after = await h.get("/dashboard/hellos");
+  const after = await h.get(`/dashboard/hellos/${hid}`);
   assert.ok(after.text.includes(aContact), "recipient now sees the artist's contact");
   assert.ok(after.text.includes(hContact), "and their own");
   assert.match(after.text, /safety guide/);
-  const aAfter = await a.get("/dashboard/hellos?tab=sent");
+  const aAfter = await a.get(`/dashboard/hellos/${hid}`);
   assert.ok(aAfter.text.includes(hContact), "sender now sees the host's contact");
 
   // Everyone else still sees nothing, on every page.
   for (const who of [nosy, new Client()]) {
-    for (const u of ["/dashboard/hellos", "/dashboard/hellos?tab=sent", `/v/${ven.slug}`, `/a/${art.slug}`, "/dashboard"]) {
+    for (const u of ["/dashboard/hellos", "/dashboard/hellos?tab=sent", "/dashboard/hellos?tab=accepted", `/dashboard/hellos/${hid}`, `/v/${ven.slug}`, `/a/${art.slug}`, "/dashboard"]) {
       const r = await who.get(u);
       assert.equal(r.text.includes(aContact) || r.text.includes(hContact), false, u);
     }

@@ -56,7 +56,7 @@ test("copy and markup rules hold on every signed-in page", async () => {
   const demo = await demoUser();
   const d = await demo.get("/dashboard");
   const ids = [...d.text.matchAll(/profile=([av]):(\d+)/g)].map((m) => [m[1], m[2]]);
-  const pages = ["/dashboard", "/dashboard/alerts", "/dashboard/hellos", "/dashboard/hellos?tab=sent", "/dashboard/artists/new", "/dashboard/venues/new", "/dashboard/tours/new", "/hello/new?to=a:tessa-and-the-porch-lights", "/hello/new?to=v:ames-porch"];
+  const pages = ["/dashboard", "/dashboard/alerts", "/dashboard/hellos", "/dashboard/hellos?tab=sent", "/dashboard/hellos?tab=accepted", "/dashboard/hellos?tab=closed", "/dashboard/artists/new", "/dashboard/venues/new", "/dashboard/tours/new", "/hello/new?to=a:tessa-and-the-porch-lights", "/hello/new?to=v:ames-porch"];
   for (const [k, id] of new Set(ids.map((x) => x.join(":"))).values() ? ids : []) {
     pages.push(`/dashboard?profile=${k}:${id}`, k === "a" ? `/dashboard/artists/${id}/edit` : `/dashboard/venues/${id}/edit`);
   }
@@ -93,8 +93,10 @@ test("alerts page shows the seeded demo feed grouped by week", async () => {
   assert.match(r.text, /Interested/);
   assert.match(r.text, /Not this time/);
   const h = await demo.get("/dashboard/hellos");
-  assert.ok((h.text.match(/\/accept"/g) || []).length >= 2, "two pending hellos");
-  assert.match(stripTags(h.text), /You are connected/);
+  assert.ok((h.text.match(/<article class="hello-row/g) || []).length >= 2, "two waiting hellos");
+  const acc = await demo.get("/dashboard/hellos?tab=accepted");
+  const accId = acc.text.match(/href="\/dashboard\/hellos\/(\d+)"/)[1];
+  assert.match(stripTags((await demo.get(`/dashboard/hellos/${accId}`)).text), /You are connected/);
 });
 
 test("client scripts and stylesheet respect the copy rules too", () => {

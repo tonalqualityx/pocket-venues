@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { newUser, createArtist, createVenue, createTour, artistForm, venueForm, Client, stripTags, rnd, future, BASE, sql } from "./helpers.mjs";
 import { parseEmbed } from "../src/lib/embeds.js";
 import { html, esc } from "../src/lib/html.js";
+import { firstHelloId, helloIds } from "./helpers.mjs";
 
 const XSS = ["<script>alert(1)</script>", '"><img src=x onerror=alert(1)>'];
 const escaped = (s) => esc(s);
@@ -114,7 +115,7 @@ test("CSRF: every mutating route checks Origin, even with a valid token", async 
   const ven = await createVenue(b);
   const tour = await createTour(a, art.id, { stops: [{ place: "Burlington, VT", from: future(20) }, { place: "Albany, NY", from: future(30) }] });
   await a.post("/hello/new", { to: `v:${ven.slug}`, from: `a:${art.id}`, note: "A friendly hello with enough length to be valid." });
-  const hid = (await b.get("/dashboard/hellos")).text.match(/hellos\/(\d+)\/accept/)[1];
+  const hid = (await firstHelloId(b));
   const evil = { origin: "https://evil.example" };
   const routes = [
     ["a", "/dashboard/artists/new", artistForm()], ["a", `/dashboard/artists/${art.id}/edit`, art.form], ["a", `/dashboard/artists/${art.id}/hide`, { status: "hidden" }],
@@ -136,7 +137,7 @@ test("CSRF: every mutating route checks Origin, even with a valid token", async 
   // Nothing happened.
   assert.equal((await new Client().get(`/a/${art.slug}`)).status, 200);
   assert.equal((await new Client().get(`/v/${ven.slug}`)).status, 200);
-  assert.match((await b.get("/dashboard/hellos")).text, /hellos\/\d+\/accept/, "hello still pending");
+  assert.match((await b.get(`/dashboard/hellos/${hid}`)).text, /hellos\/\d+\/accept/, "hello still pending");
   assert.equal((await a.get("/dashboard")).status, 200, "still signed in");
 });
 

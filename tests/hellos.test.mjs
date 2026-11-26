@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { newUser, createArtist, createVenue, Client, stripTags, rnd } from "./helpers.mjs";
+import { newUser, createArtist, createVenue, Client, stripTags, rnd, firstHelloId, helloIds, sql } from "./helpers.mjs";
 
 const NOTE = "Hello there, I would love to play your space sometime this year.";
 
@@ -11,7 +11,7 @@ async function pair() {
   const ven = await createVenue(h);
   return { a, h, art, ven };
 }
-const firstHello = async (h, action) => (await h.get("/dashboard/hellos")).text.match(new RegExp(`/dashboard/hellos/(\\d+)/${action}`))?.[1];
+const firstHello = async (h) => firstHelloId(h);
 
 test("anonymous visitors are asked to sign in before saying hello", async () => {
   const { ven } = await pair();
@@ -32,10 +32,10 @@ test("send a hello, decline it, sender sees a plain Not this time", async () => 
   assert.match(r.location, /\/dashboard\/hellos\?tab=sent/);
   const inbox = await h.get("/dashboard/hellos");
   assert.match(inbox.text, new RegExp(art.name));
-  assert.match(inbox.text, /May 1 - May 30|May 1-30/);
-  const id = await firstHello(h, "decline");
+  const id = await firstHello(h);
+  assert.match(stripTags((await h.get(`/dashboard/hellos/${id}`)).text), /May 1 - May 30|May 1-30|May 1 to May 30/);
   assert.equal((await h.post(`/dashboard/hellos/${id}/decline`, {})).status, 303);
-  const sent = await a.get("/dashboard/hellos?tab=sent");
+  const sent = await a.get("/dashboard/hellos?tab=closed");
   assert.match(stripTags(sent.text), /Not this time/);
   assert.doesNotMatch(sent.text, /hoster@|@example\.test/);
   // can't re-send right away after Not this time
@@ -51,7 +51,7 @@ test("block stops further hellos from every profile of that person and hides the
   const ven1 = await createVenue(h);
   const ven2 = await createVenue(h);
   assert.equal((await a.post("/hello/new", { to: `v:${ven1.slug}`, from: `a:${art1.id}`, note: NOTE })).status, 303);
-  const id = await firstHello(h, "block");
+  const id = await firstHello(h);
   const blk = await h.post(`/dashboard/hellos/${id}/block`, {});
   assert.equal(blk.status, 303);
   // different profile, different target, same person: still refused, and gently
@@ -60,7 +60,7 @@ test("block stops further hellos from every profile of that person and hides the
     assert.equal(r.status, 403);
     assert.match(stripTags(r.text), /not taking hellos/i);
   }
-  const sent = await a.get("/dashboard/hellos?tab=sent");
+  const sent = await a.get("/dashboard/hellos?tab=closed");
   assert.match(stripTags(sent.text), /Not this time/);
   assert.equal(/Waiting for a reply/.test(sent.text), false, "pending hello was closed");
   // The block goes one way: the blocker may still write to the blocked person.
@@ -121,8 +121,8 @@ test("hello validation: note length, own profile, duplicates, hidden targets, se
 test("the sender can withdraw a pending hello", async () => {
   const { a, h, art, ven } = await pair();
   await a.post("/hello/new", { to: `v:${ven.slug}`, from: `a:${art.id}`, note: NOTE });
-  const sent = await a.get("/dashboard/hellos?tab=sent");
-  const id = sent.text.match(/\/dashboard\/hellos\/(\d+)\/withdraw/)[1];
+  const id = await firstHelloId(a, "sent");
+  assert.match((await a.get(`/dashboard/hellos/${id}`)).text, /\/withdraw/, "Withdraw is on the hello page");
   assert.equal((await a.post(`/dashboard/hellos/${id}/withdraw`, {})).status, 303);
   assert.doesNotMatch((await h.get("/dashboard/hellos")).text, /hello-row/);
 });

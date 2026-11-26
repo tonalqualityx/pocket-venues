@@ -243,6 +243,13 @@ def main():
         tour_ids = re.findall(r"/dashboard/tours/(\d+)/edit", pg.content())
         go(pg, BASE + "/venues?radius=250")
         vslug = re.search(r'href="/v/([a-z0-9-]+)"', pg.content()).group(1)
+        # hello ids for the hello page checks: listing the inbox marks nothing seen, only opening a hello does
+        go(pg, BASE + "/dashboard/hellos")
+        waiting_hello = (re.findall(r'href="/dashboard/hellos/(\d+)"', pg.content()) or [None])[0]
+        go(pg, BASE + "/dashboard/hellos?tab=accepted")
+        accepted_hello = (re.findall(r'href="/dashboard/hellos/(\d+)"', pg.content()) or [None])[0]
+        if not waiting_hello or not accepted_hello:
+            fail("demo user has no waiting and accepted hellos; run scripts/dev-reset.sh")
         go(pg, BASE + "/artists?radius=250")
         aslug = re.findall(r'href="/a/([a-z0-9-]+)"', pg.content())
         go(pg, BASE + "/passing-through?radius=250")
@@ -288,6 +295,11 @@ def main():
             ("alerts", "/dashboard/alerts", 200),
             ("hellos", "/dashboard/hellos", 200),
             ("hellos sent", "/dashboard/hellos?tab=sent", 200),
+            ("hellos accepted", "/dashboard/hellos?tab=accepted", 200),
+            ("hellos closed", "/dashboard/hellos?tab=closed", 200),
+            ("hello page waiting", f"/dashboard/hellos/{waiting_hello}", 200),
+            ("hello page accepted", f"/dashboard/hellos/{accepted_hello}", 200),
+            ("hello page not found", "/dashboard/hellos/999999999", 404),
             ("hello new", f"/hello/new?to=a:{a_tour}", 200),
             ("hello new venue", "/hello/new?to=v:ames-porch", 200),
             ("invites", "/invites", 200),
@@ -341,12 +353,44 @@ def main():
         # ---- behaviour checks on the real page, not just static markup ----
         behaviour(browser, states, aid, vid)
         initials_fit(browser, states)
+        for vp in VIEWPORTS:
+            hello_more_menu(browser, states, vp, waiting_hello, "waiting")
+            hello_more_menu(browser, states, vp, accepted_hello, "accepted")
         tab_bar_checks(browser, states, v_main)
         for vp in VIEWPORTS:
             real_photo_upload(browser, vp)
         no_js_photo_upload(browser)
         browser.close()
     return finish()
+
+
+def hello_more_menu(browser, states, vp, hello_id, state):
+    """The More menu on a hello page opens from the keyboard, lists Report then Block (red, last), stays inside the viewport and is axe clean while open."""
+    print(f"== hello More menu ({state}) @{vp}")
+    ctx = new_context(browser, vp, states["demo"])
+    pg = ctx.new_page()
+    go(pg, BASE + f"/dashboard/hellos/{hello_id}")
+    pg.focus("summary.more-summary")
+    pg.keyboard.press("Enter")
+    if not pg.evaluate("document.querySelector('details.more-menu').open"):
+        fail(f"hello More menu @{vp}: did not open from the keyboard")
+    names = pg.evaluate("() => [...document.querySelectorAll('.more-panel a, .more-panel button')].map(e => e.textContent.trim())")
+    if names != ["Report", "Block"]:
+        fail(f"hello More menu @{vp}: items are {names}, expected Report then Block")
+    color = pg.evaluate("() => getComputedStyle(document.querySelector('.more-block')).color")
+    if not color.startswith("rgb(163"):
+        fail(f"hello More menu @{vp}: Block is not red ({color})")
+    small = pg.evaluate("() => [...document.querySelectorAll('summary.more-summary, .more-panel a, .more-panel button')].map(e => Math.round(e.getBoundingClientRect().height)).filter(h => h < 44)")
+    if small:
+        fail(f"hello More menu @{vp}: tap targets under 44px high: {small}")
+    outside = pg.evaluate("() => [...document.querySelectorAll('.more-panel a, .more-panel button')].map(e => e.getBoundingClientRect()).filter(r => r.left < 0 || r.right > window.innerWidth).length")
+    if outside:
+        fail(f"hello More menu ({state}) @{vp}: {outside} item(s) open outside the viewport")
+    run_inplace_checks(pg, f"hello page more menu open {state}", vp)
+    pg.keyboard.press("Escape")
+    if pg.evaluate("document.querySelector('details.more-menu').open"):
+        fail(f"hello More menu @{vp}: Escape did not close it")
+    ctx.close()
 
 
 def run_inplace_checks(page, name, vp, shot=True):

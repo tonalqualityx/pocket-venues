@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { newUser, createArtist, createVenue, createTour, future, sql, stripTags, rnd, BASE } from "./helpers.mjs";
+import { firstHelloId, helloIds } from "./helpers.mjs";
 
 const rows = (html) => html.split('<article class="alert-row').slice(1).map((x) => stripTags(x.split("</article>")[0]));
 // limit=400: the page shows 20 tour cards at a time, and earlier test runs leave many cards in the demo feed
@@ -105,7 +106,7 @@ test("a blocked artist does not reach the blocker's alerts, and your own venue n
   const own = await createVenue(player, { name: `Own Venue ${tag}`, place: "Montpelier, VT", alerts_on: "1" });
   // the player says hello, the host blocks
   assert.equal((await player.post("/hello/new", { to: `v:${ven.slug}`, from: `a:${art.id}`, note: "Hello from a friendly stranger who plays folk music." })).status, 303);
-  const id = (await host.get("/dashboard/hellos")).text.match(/\/dashboard\/hellos\/(\d+)\/block/)[1];
+  const id = (await firstHelloId(host));
   assert.equal((await host.post(`/dashboard/hellos/${id}/block`, {})).status, 303);
   await createTour(player, art.id, { stops: [{ place: "Burlington, VT", from: future(30), to: future(31) }, { place: "Albany, NY", from: future(40), to: future(41) }] });
   assert.equal(has(await feed(host), `Blocked Player ${tag}`), false, "blocked artist not in alerts");

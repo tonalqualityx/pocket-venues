@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { newUser, createArtist, createVenue, createTour, future, Client, stripTags } from "./helpers.mjs";
+import { firstHelloId, helloIds } from "./helpers.mjs";
 
 const denied = (r) => [403, 404].includes(r.status);
 
@@ -68,8 +69,7 @@ test("hellos, alerts and reports cannot be touched by people who are not part of
   const rv = await createVenue(receiver);
   const send = await sender.post("/hello/new", { to: `v:${rv.slug}`, from: `a:${sa.id}`, note: "Hello, we would love to play at your place sometime." });
   assert.equal(send.status, 303);
-  const inbox = await receiver.get("/dashboard/hellos");
-  const hid = inbox.text.match(/\/dashboard\/hellos\/(\d+)\/accept/)[1];
+  const hid = await firstHelloId(receiver);
 
   // The sender cannot accept their own hello. A bystander cannot do anything with it.
   for (const who of [sender, other]) {
@@ -82,8 +82,12 @@ test("hellos, alerts and reports cannot be touched by people who are not part of
   assert.ok(denied(await receiver.post(`/dashboard/hellos/${hid}/withdraw`, {})), "withdraw by recipient");
   assert.ok(denied(await other.get(`/report?type=hello&id=${hid}`)), "reporting a hello you are not in");
   // still pending, nobody got contact details
-  const still = await receiver.get("/dashboard/hellos");
+  const still = await receiver.get(`/dashboard/hellos/${hid}`);
   assert.match(still.text, /\/accept/);
+  assert.match(stripTags(still.text), /Waiting/);
+  // the page itself is for the two parties only: a bystander and a signed-out visitor get a 404
+  assert.equal((await other.get(`/dashboard/hellos/${hid}`)).status, 404);
+  assert.equal((await new Client().get(`/dashboard/hellos/${hid}`)).status, 404);
 
   // Alerts belong to the venue owner.
   const dis = await other.post("/dashboard/alerts/1/dismiss", {});

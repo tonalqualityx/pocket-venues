@@ -274,3 +274,12 @@ export const future = (days) => {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 };
+
+/** Hello ids on an inbox tab, newest first. The rows link to /dashboard/hellos/:id and carry no action buttons. */
+export async function helloIds(client, tab = "") {
+  const r = await client.get("/dashboard/hellos" + (tab ? `?tab=${tab}` : ""));
+  return [...r.text.matchAll(/href="\/dashboard\/hellos\/(\d+)"/g)].map((m) => m[1]);
+}
+export async function firstHelloId(client, tab = "") {
+  return (await helloIds(client, tab))[0];
+}

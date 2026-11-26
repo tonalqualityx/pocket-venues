@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Client, adminUser, demoUser, newUser, createArtist, createVenue, sql, stripTags, rnd } from "./helpers.mjs";
+import { firstHelloId, helloIds } from "./helpers.mjs";
 
 const ADMIN_EMAIL = "admin@pocketvenues.com";
 const NOTE_TEXT = "Hello there, I would love to play your space sometime this year.";
@@ -117,7 +118,7 @@ test("reports queue: every action writes the admin's own note to the action log 
   const art = await createArtist(s, { name: "Queue Sender " + rnd(5) });
   const ven = await createVenue(r);
   assert.equal((await s.post("/hello/new", { to: `v:${ven.slug}`, from: `a:${art.id}`, note: NOTE_TEXT })).status, 303);
-  const hid = (await r.get("/dashboard/hellos")).text.match(/hellos\/(\d+)\/accept/)[1];
+  const hid = (await firstHelloId(r));
   await r.post("/report", { type: "hello", id: hid, reason: "unsafe", details: "Scary" });
   const hrid = reportIdFor("hello", hid);
   const hello = (await admin.get("/admin/reports")).text.split("<article").slice(1).find((x) => x.includes(`data-report="${hrid}"`));

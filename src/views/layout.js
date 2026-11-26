@@ -108,7 +108,7 @@ export async function page(ctx, opts) {
     counts.ownsVenue = (own?.v || 0) > 0;
     counts.ownsArtist = (own?.a || 0) > 0;
     counts.alerts = await unseenAlertCount(ctx.env, ctx.user.id);
-    const r = await ctx.env.DB.prepare(`SELECT COUNT(*) AS n FROM hellos WHERE to_user_id = ? AND status = 'pending'`).bind(ctx.user.id).first();
+    const r = await ctx.env.DB.prepare(`SELECT COUNT(*) AS n FROM hellos WHERE to_user_id = ? AND status = 'pending' AND seen_at IS NULL`).bind(ctx.user.id).first();
     counts.hellos = r?.n || 0;
   }
   const notice = NOTICES[ctx.url.searchParams.get("notice")] || null;

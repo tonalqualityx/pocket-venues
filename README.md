@@ -39,7 +39,7 @@ or open `/join?code=demo-invite-open-door-0001` from the seed. With `DEMO_MODE=t
 
 ```
 wrangler.jsonc          Worker, ASSETS (run_worker_first), D1 DB, send_email EMAIL, cron 13:00 UTC, vars
-migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column), 0004_settings.sql (admin settings and their change log), 0005_last_seen.sql (users.last_seen_at for the admin members list), 0006_suspend.sql (member suspension columns and the admin_log table), 0007_reports_queue.sql (what was done on a resolved report, by whom and the note; indexes for the reports and email log pages)
+migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column), 0004_settings.sql (admin settings and their change log), 0005_last_seen.sql (users.last_seen_at for the admin members list), 0006_suspend.sql (member suspension columns and the admin_log table), 0007_reports_queue.sql (what was done on a resolved report, by whom and the note; indexes for the reports and email log pages), 0008_hello_seen.sql (hellos.seen_at and sender_seen_at for the inbox dots and the Hellos badge)
 src/index.js            router, fetch + scheduled handlers
 src/lib/                html (the one escaping helper), auth, gate (preview wall), body (streamed size limit), images (metadata stripping),
                         cleanup, geo, validate, embeds, art, alerts, queries, email, dates, invites, turnstile, photos (R2), suspend, adminlog (email.js also takes `force` for the test send)
@@ -66,7 +66,7 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 6. **Launch on a fresh database, never the preview one.** The preview D1 holds the demo seed, including the public demo invite code
    (`demo-invite-open-door-0001`) and its demo accounts. Create a new D1, apply the migrations there, and point `wrangler.jsonc` at it. Never run
    `demo-seed` or `scripts/remote-reset-demo.sh` against it. (As a backstop, invites from demo accounts are refused unless `DEMO_MODE` is `"true"`.)
-7. **Round 2 switches** (details below): apply migrations `0003_invites.sql`, `0004_settings.sql`, `0005_last_seen.sql`, `0006_suspend.sql` and `0007_reports_queue.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
+7. **Round 2 switches** (details below): apply migrations `0003_invites.sql`, `0004_settings.sql`, `0005_last_seen.sql`, `0006_suspend.sql`, `0007_reports_queue.sql` and `0008_hello_seen.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
 
 ### Round 2 config
 
@@ -93,6 +93,8 @@ bucket, sign in as an admin, open `/admin/photos` and press "Move the next 20 to
 the D1 table `settings` (key, value, who, when) with every change also appended to `settings_log`; each request reads them once into `ctx.settings`.
 No row means the setting's default applies (the matching Worker variable: `INVITE_ONLY`, `INVITES_PER_MEMBER`, `DEFAULT_PLACE`, `USE_CF_GEO`), and so does a bad stored value or a failed read; a stored signup value that is not exactly `"false"` is invite-only.
 A new setting is one more entry in `SETTING_DEFS` in `src/lib/settings.js`; the page renders from that list. Non-admins get 403.
+
+**Hellos inbox.** `/dashboard/hellos` has Waiting, Accepted, Sent and Closed tabs with counts (`?tab=accepted` and so on; Waiting is the default). Rows show the other profile, a one line note, its age, a status line and a dot until opened, and have no buttons. A row opens `/dashboard/hellos/:id`, which only the sender and recipient can see (everyone else, signed out included, and a missing id get a 404; signed out, it offers a Sign in link back to the hello): the full note, the date window, the other profile's card, Accept and Not this time (Withdraw for the sender of a waiting hello), a More menu with Report then Block (red, last), and, once accepted, the contact reveal and the safety link. Opening the page sets `hellos.seen_at` for the recipient (and `sender_seen_at` for the sender of an answered hello), only when empty. The Hellos badge in the tab bar and desktop menu counts hellos you received that are pending and not yet opened. Migration `0008_hello_seen.sql` is additive (two columns and an index; hellos answered before it are marked seen); apply it with the others, `scripts/dev-reset.sh` already does. Tests: `tests/hello-inbox.test.mjs`; the smoke checks the tabs and both hello pages with axe at 1440 and 390, and the open More menu from the keyboard.
 
 **Suspend and restore.** On a member's page, Suspend leads to a confirm page that needs a reason. A suspended member is signed out, cannot sign in (they are answered like an address with no account), and their profiles and tours are hidden everywhere until an admin presses Restore on the same page. Nothing is deleted. Restore leaves inviting paused. Every admin action, suspensions included, is listed on `/admin/log`.
 

@@ -11,6 +11,7 @@ import {
 import { cleanJpeg, cleanPng, cleanWebp, cleanImage } from "../src/lib/images.js";
 import { readBodyLimited, BodyError } from "../src/lib/body.js";
 import { weekStart, fmtRange, fmtDay, fmtMonthYear, isDate, addMonths, addDays, today } from "../src/lib/dates.js";
+import { firstHelloId, helloIds } from "./helpers.mjs";
 
 // Dates the server judges against US Eastern "today", so boundary tests count from there, not from UTC.
 const day = (n) => addDays(today(), n);
@@ -258,7 +259,7 @@ test("hellos: withdrawing never deletes, still counts toward the cap, and an adm
   const art = await createArtist(c);
   const targets = await venueSlugs(12);
   for (let i = 0; i < 10; i++) assert.equal((await c.post("/hello/new", { to: `v:${targets[i]}`, from: `a:${art.id}`, note: NOTE })).status, 303);
-  const ids = [...(await c.get("/dashboard/hellos?tab=sent")).text.matchAll(/\/dashboard\/hellos\/(\d+)\/withdraw/g)].map((m) => m[1]);
+  const ids = await helloIds(c, "sent");
   assert.equal(ids.length, 10);
   for (const id of ids) assert.equal((await c.post(`/dashboard/hellos/${id}/withdraw`, {})).status, 303);
   const rows = sql(`SELECT status FROM hellos WHERE id IN (${ids.join(",")})`);
@@ -266,7 +267,7 @@ test("hellos: withdrawing never deletes, still counts toward the cap, and an adm
   assert.ok(rows.every((r) => r.status === "withdrawn"));
   const again = await c.post("/hello/new", { to: `v:${targets[10]}`, from: `a:${art.id}`, note: NOTE });
   assert.equal(again.status, 429, "withdrawn hellos still count");
-  assert.match(stripTags((await c.get("/dashboard/hellos?tab=sent")).text), /Withdrawn/);
+  assert.match(stripTags((await c.get("/dashboard/hellos?tab=closed")).text), /Withdrawn/);
 });
 
 test("hellos: deleting a profile keeps its hellos (they count and stay on record), and open ones close", async () => {
@@ -335,7 +336,7 @@ test("reports: hidden or moderator-hidden targets are 404, never named", async (
   const art2 = await createArtist(a);
   const [someVenue] = await venueSlugs(1);
   assert.equal((await a.post("/hello/new", { to: `v:${someVenue}`, from: `a:${art2.id}`, note: NOTE })).status, 303);
-  const hid = (await a.get("/dashboard/hellos?tab=sent")).text.match(/hellos\/(\d+)\/withdraw/)[1];
+  const hid = (await firstHelloId(a, "sent"));
   assert.equal((await a.get(`/report?type=hello&id=${hid}`)).status, 200, "your own hello is reportable");
 });
 
@@ -355,7 +356,7 @@ test("blocks: either side blocking removes the pair from alerts (checked in both
   assert.equal((await feedFor(player, `Host Act ${tag}`)).length, 1, "before: player hears about the host");
   // the PLAYER blocks the host (the artist-side block that used to leak)
   assert.equal((await host.post("/hello/new", { to: `v:${pv.slug}`, from: `a:${hostArt.id}`, note: NOTE })).status, 303);
-  const hid = (await player.get("/dashboard/hellos")).text.match(/\/dashboard\/hellos\/(\d+)\/block/)[1];
+  const hid = (await firstHelloId(player));
   assert.equal((await player.post(`/dashboard/hellos/${hid}/block`, {})).status, 303);
   assert.equal((await feedFor(player, `Host Act ${tag}`)).length, 0, "blocker no longer hears about the blocked person");
   assert.equal((await feedFor(host, `Player Act ${tag}`)).length, 0, "the blocked person's venue no longer hears about the blocker's artist (symmetric)");
@@ -372,30 +373,30 @@ test("blocks: Block on an accepted connection hides both contact reveals", async
   const art = await createArtist(a, { contact_value: aContact });
   const ven = await createVenue(h, { contact_value: hContact });
   await a.post("/hello/new", { to: `v:${ven.slug}`, from: `a:${art.id}`, note: NOTE });
-  const id = (await h.get("/dashboard/hellos")).text.match(/hellos\/(\d+)\/accept/)[1];
+  const id = (await firstHelloId(h));
   await h.post(`/dashboard/hellos/${id}/accept`, {});
-  const live = await h.get("/dashboard/hellos");
+  const live = await h.get(`/dashboard/hellos/${id}`);
   assert.ok(live.text.includes(aContact) && live.text.includes(hContact), "connected: both shown");
   assert.match(live.text, new RegExp(`/dashboard/hellos/${id}/block`), "Block is offered on the accepted connection");
-  assert.ok((await a.get("/dashboard/hellos?tab=sent")).text.includes(hContact));
-  assert.match((await a.get("/dashboard/hellos?tab=sent")).text, new RegExp(`/dashboard/hellos/${id}/block`), "and for the sender too");
+  assert.ok((await a.get(`/dashboard/hellos/${id}`)).text.includes(hContact));
+  assert.match((await a.get(`/dashboard/hellos/${id}`)).text, new RegExp(`/dashboard/hellos/${id}/block`), "and for the sender too");
   // the recipient blocks
   assert.equal((await h.post(`/dashboard/hellos/${id}/block`, {})).status, 303);
-  for (const [who, tab] of [[h, ""], [a, "?tab=sent"]]) {
+  for (const [who, tab] of [[h, ""], [a, "?tab=accepted"], [h, `/${id}`], [a, `/${id}`]]) {
     const t = (await who.get("/dashboard/hellos" + tab)).text;
     assert.equal(t.includes(aContact) || t.includes(hContact), false, "no contact detail for either side after a block");
   }
-  assert.match(stripTags((await a.get("/dashboard/hellos?tab=sent")).text), /no longer active/);
+  assert.match(stripTags((await a.get(`/dashboard/hellos/${id}`)).text), /no longer active/);
   // the sender can block an accepted connection too
   const a2 = await newUser("accblk2");
   const art2 = await createArtist(a2, { contact_value: `x-${rnd(6)}@example.test` });
   const ven2 = await createVenue(h, { contact_value: `y-${rnd(6)}@example.test` });
   await a2.post("/hello/new", { to: `v:${ven2.slug}`, from: `a:${art2.id}`, note: NOTE });
-  const id2 = (await h.get("/dashboard/hellos")).text.match(/hellos\/(\d+)\/accept/)[1];
+  const id2 = (await firstHelloId(h));
   await h.post(`/dashboard/hellos/${id2}/accept`, {});
   assert.equal((await a2.post(`/dashboard/hellos/${id2}/block`, {})).status, 303);
-  assert.equal((await a2.get("/dashboard/hellos?tab=sent")).text.includes(ven2.form.contact_value), false);
-  assert.equal((await h.get("/dashboard/hellos")).text.includes(art2.form.contact_value), false);
+  assert.equal((await a2.get(`/dashboard/hellos/${id2}`)).text.includes(ven2.form.contact_value), false);
+  assert.equal((await h.get(`/dashboard/hellos/${id2}`)).text.includes(art2.form.contact_value), false);
 });
 
 // ---------------------------------------------------------------- finding 7: reports
@@ -407,7 +408,7 @@ test("reports: a reported hello keeps a snapshot; the admin sees the note and ca
   const ven = await createVenue(r);
   const note = `Snapshot note ${tag}, please look at this one carefully.`;
   assert.equal((await s.post("/hello/new", { to: `v:${ven.slug}`, from: `a:${art.id}`, note })).status, 303);
-  const hid = (await r.get("/dashboard/hellos")).text.match(/hellos\/(\d+)\/accept/)[1];
+  const hid = (await firstHelloId(r));
   assert.equal((await r.post("/report", { type: "hello", id: hid, reason: "harassment", details: "rude" })).status, 303);
   const admin = await adminUser();
   const q = await admin.get("/admin/reports?page=1");
@@ -426,7 +427,7 @@ test("reports: a reported hello keeps a snapshot; the admin sees the note and ca
   const s2 = await newUser("snapsender2");
   const art2 = await createArtist(s2, { name: "Snap Hide " + tag });
   await s2.post("/hello/new", { to: `v:${ven.slug}`, from: `a:${art2.id}`, note: note + " second" });
-  const hid2 = (await r.get("/dashboard/hellos")).text.match(/hellos\/(\d+)\/accept/)[1];
+  const hid2 = (await firstHelloId(r));
   await r.post("/report", { type: "hello", id: hid2, reason: "spam" });
   const rid2 = sql(`SELECT id FROM reports WHERE target_type = 'hello' AND target_id = ${hid2}`)[0].id;
   assert.equal((await new Client().get(`/a/${art2.slug}`)).status, 200);

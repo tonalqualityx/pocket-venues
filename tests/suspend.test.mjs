@@ -99,7 +99,7 @@ test("suspending ends sessions, refuses sign-in like an unknown address, hides e
   const accepted = sql(`SELECT id FROM hellos WHERE from_user_id = ${badId} AND to_type = 'artist' AND to_id = ${fArt.id}`)[0].id;
   assert.equal((await friend.post(`/dashboard/hellos/${accepted}/accept`, {})).status, 303);
   const venContact = ven.form.contact_value;
-  assert.ok((await friend.get("/dashboard/hellos")).text.includes(venContact), "the friend sees their contact before");
+  assert.ok((await friend.get(`/dashboard/hellos/${accepted}`)).text.includes(venContact), "the friend sees their contact before");
 
   // A waiting invite of theirs, and an unspent sign-in link.
   const inv = await bad.post("/invites", { email: `their-invite-${rnd(6)}@example.test`, note: "", "cf-turnstile-response": TS_TOKEN });
@@ -167,7 +167,7 @@ test("suspending ends sessions, refuses sign-in like an unknown address, hides e
   assert.equal(sql(`SELECT status FROM hellos WHERE id = ${toThem}`)[0].status, "withdrawn");
   assert.equal(sql(`SELECT status FROM hellos WHERE id = ${fromThem}`)[0].status, "withdrawn");
   assert.equal(sql(`SELECT status FROM hellos WHERE id = ${accepted}`)[0].status, "accepted", "the accepted row is kept as a record");
-  const fInbox = await friend.get("/dashboard/hellos");
+  const fInbox = await friend.get(`/dashboard/hellos/${accepted}`);
   assert.ok(!fInbox.text.includes(venContact), "their contact details are hidden");
   assert.match(stripTags(fInbox.text), /This connection is no longer active/);
 
@@ -221,7 +221,7 @@ test("suspending ends sessions, refuses sign-in like an unknown address, hides e
   assert.ok((await search()).text.includes(`Suspended Artist ${tag}`), "back in search");
   assert.equal(sql(`SELECT admin_hidden FROM artists WHERE id = ${modHidden.id}`)[0].admin_hidden, 1, "the moderator's hide stays after restore");
   assert.equal(alertRows(), 1, "the host is alerted again");
-  assert.ok((await friend.get("/dashboard/hellos")).text.includes(venContact), "the accepted connection shows contact again");
+  assert.ok((await friend.get(`/dashboard/hellos/${accepted}`)).text.includes(venContact), "the accepted connection shows contact again");
   assert.equal(sql(`SELECT status FROM hellos WHERE id = ${toThem}`)[0].status, "withdrawn", "withdrawn hellos stay withdrawn");
   const again = await new Client().requestLink(bad.email, { invite: "" });
   assert.ok(again.link, "they can sign in again");

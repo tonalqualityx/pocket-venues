@@ -4,9 +4,9 @@ import { redirect } from "../lib/http.js";
 import { Fields } from "../lib/validate.js";
 import { nowIso, addMinutes, fmtRange, isDate, fmtMonthYear } from "../lib/dates.js";
 import { label, CONTACT_METHODS, REPORT_REASONS } from "../lib/options.js";
-import { myArtists, myVenues, artistBySlug, venueBySlug, isVisible } from "../lib/queries.js";
+import { myArtists, myVenues, artistBySlug, venueBySlug, artistPublicById, venuePublicById, isVisible } from "../lib/queries.js";
 import { page, notFound, errorPage } from "../views/layout.js";
-import { icon, csrfInput, textareaField, textField, selectField, choiceGroup, errorSummary, emptyState, demoBadge, artistMedia, venueMedia } from "../views/components.js";
+import { icon, csrfInput, textareaField, textField, selectField, choiceGroup, errorSummary, emptyState, demoBadge, artistMedia, venueMedia, artistCard, venueCard } from "../views/components.js";
 import { artistArt, venueArt } from "../lib/art.js";
 import { mutation, requireUser, idParam, halt } from "./util.js";
 
@@ -150,11 +150,131 @@ export async function helloSend(ctx) {
   return redirect("/dashboard/hellos?tab=sent&notice=hello_sent");
 }
 
-// ---------------- list ----------------
+// ---------------- inbox and hello page ----------------
 const NAME_SQL = (side) => `COALESCE(CASE h.${side}_type WHEN 'artist' THEN (SELECT name FROM artists WHERE id = h.${side}_id) ELSE (SELECT name FROM venues WHERE id = h.${side}_id) END, 'A deleted profile')`;
 const SLUG_SQL = (side) => `CASE h.${side}_type WHEN 'artist' THEN (SELECT slug FROM artists WHERE id = h.${side}_id) ELSE (SELECT slug FROM venues WHERE id = h.${side}_id) END`;
 const DEMO_SQL = (side) => `CASE h.${side}_type WHEN 'artist' THEN (SELECT is_demo FROM artists WHERE id = h.${side}_id) ELSE (SELECT is_demo FROM venues WHERE id = h.${side}_id) END`;
 const PLACE_SQL = (side) => `CASE h.${side}_type WHEN 'artist' THEN (SELECT p.name || ', ' || p.state FROM artists a JOIN places p ON p.id = a.place_id WHERE a.id = h.${side}_id) ELSE (SELECT p.name || ', ' || p.state FROM venues v JOIN places p ON p.id = v.place_id WHERE v.id = h.${side}_id) END`;
+const IMG_SQL = (side) => `(SELECT key FROM images WHERE id = CASE h.${side}_type WHEN 'artist' THEN (SELECT image_id FROM artists WHERE id = h.${side}_id) ELSE (SELECT image_id FROM venues WHERE id = h.${side}_id) END)`;
+const VTYPE_SQL = (side) => `(SELECT type FROM venues WHERE id = h.${side}_id)`;
+const SIDE_SQL = (side) => `${NAME_SQL(side)} AS ${side}_name, ${SLUG_SQL(side)} AS ${side}_slug, ${PLACE_SQL(side)} AS ${side}_place, ${DEMO_SQL(side)} AS ${side}_demo, ${IMG_SQL(side)} AS ${side}_image_key, ${VTYPE_SQL(side)} AS ${side}_vtype`;
+
+export const HELLO_TABS = ["waiting", "accepted", "sent", "closed"];
+const TAB_LABEL = { waiting: "Waiting", accepted: "Accepted", sent: "Sent", closed: "Closed" };
+/** Which tab a hello lives in, for the person looking (user id `me`). */
+export function tabOf(h, me) {
+  if (h.status === "accepted") return "accepted";
+  if (h.status === "pending") return h.to_user_id === me ? "waiting" : "sent";
+  return "closed"; // declined (Not this time) and withdrawn, either direction
+}
+const TAB_WHERE = {
+  waiting: "h.to_user_id = ?1 AND h.status = 'pending'",
+  accepted: "(h.to_user_id = ?1 OR h.from_user_id = ?1) AND h.status = 'accepted'",
+  sent: "h.from_user_id = ?1 AND h.status = 'pending'",
+  closed: "(h.to_user_id = ?1 OR h.from_user_id = ?1) AND h.status IN ('declined','withdrawn')",
+};
+const STATUS_LINE = { pending: "Waiting", accepted: "Accepted", declined: "Not this time", withdrawn: "Withdrawn" };
+
+/** "Just now", "5 minutes", "3 hours", "2 days", "4 months". No "ago": it reads as a label in a row. */
+export function ageText(iso, now = Date.now()) {
+  const ms = now - new Date(iso).getTime();
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  if (!(ms >= 60_000)) return "Just now";
+  const min = Math.floor(ms / 60_000);
+  if (min < 60) return plural(min, "minute");
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return plural(hr, "hour");
+  const d = Math.floor(hr / 24);
+  if (d < 60) return plural(d, "day");
+  return plural(Math.floor(d / 30), "month");
+}
+
+const oneLine = (s, n = 140) => {
+  const t = String(s || "").replace(/\s+/g, " ").trim();
+  return t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, "") + "...";
+};
+
+/** The other person's side of a hello, from the viewer's point of view. */
+function otherSide(h, me) {
+  const side = h.to_user_id === me ? "from" : "to";
+  return {
+    side,
+    mine: side === "to" ? "from" : "to",
+    type: h[`${side}_type`],
+    name: h[`${side}_name`],
+    slug: h[`${side}_slug`],
+    place: h[`${side}_place`],
+    demo: h[`${side}_demo`],
+    image_key: h[`${side}_image_key`],
+    vtype: h[`${side}_vtype`],
+    user_id: h[`${side}_user_id`],
+  };
+}
+const artOf = (o) => (o.type === "artist" ? artistMedia({ name: o.name, image_key: o.image_key }) : venueMedia({ name: o.name, type: o.vtype || "other", image_key: o.image_key }));
+const typeChip = (type) => html`<span class="badge badge-${type === "artist" ? "artist" : "venue"}">${type === "artist" ? "Artist" : "Venue"}</span>`;
+
+/** Unread: the recipient has not opened it; or the sender has not seen an answer (Accepted or Not this time). */
+function isUnread(h, me) {
+  if (h.to_user_id === me) return !h.seen_at;
+  return !h.sender_seen_at && (h.status === "accepted" || h.status === "declined");
+}
+
+/** Blocks either way close a connection: neither side sees the other's contact details any more. A suspended member reads as closed too. */
+async function connectionClosed(env, me, other) {
+  const [b, s] = await Promise.all([
+    env.DB.prepare(`SELECT blocker_user_id, blocked_user_id FROM blocks WHERE (blocker_user_id = ?1 AND blocked_user_id = ?2) OR (blocker_user_id = ?2 AND blocked_user_id = ?1)`).bind(me, other).all(),
+    env.DB.prepare(`SELECT suspended_at IS NOT NULL AS s FROM users WHERE id = ?`).bind(other).first(),
+  ]);
+  if (b.results.some((x) => x.blocker_user_id === me)) return "me";
+  if (b.results.length || s?.s) return "them";
+  return null;
+}
+
+export async function helloListPage(ctx) {
+  requireUser(ctx);
+  const me = ctx.user.id;
+  const asked = ctx.url.searchParams.get("tab");
+  const tab = HELLO_TABS.includes(asked) ? asked : "waiting"; // ?tab=received (the old name) lands on Waiting
+  const [r, c] = await Promise.all([
+    ctx.env.DB.prepare(
+      `SELECT h.*, ${SIDE_SQL("from")}, ${SIDE_SQL("to")} FROM hellos h WHERE ${TAB_WHERE[tab]}
+       ORDER BY h.created_at DESC, h.id DESC LIMIT 100`
+    ).bind(me).all(),
+    ctx.env.DB.prepare(
+      `SELECT ${HELLO_TABS.map((t) => `(SELECT COUNT(*) FROM hellos h WHERE ${TAB_WHERE[t]}) AS ${t}`).join(", ")}`
+    ).bind(me).first(),
+  ]);
+
+  const row = (h) => {
+    const o = otherSide(h, me);
+    const unread = isUnread(h, me);
+    const href = `/dashboard/hellos/${h.id}`;
+    return html`<article class="hello-row hello-${h.status}${unread ? " is-unread" : ""}"><a class="hello-link" href="${href}">
+      <span class="hello-thumb">${artOf(o)}</span>
+      <span class="hello-main">
+        <span class="hello-top"><span class="hello-name">${o.name}</span> ${typeChip(o.type)}${o.demo ? html` ${demoBadge()}` : ""}</span>
+        <span class="hello-line">${oneLine(h.note)}</span>
+        <span class="hello-meta"><span class="hello-status hello-status-${h.status}">${STATUS_LINE[h.status] || h.status}</span><span class="muted"> · <time datetime="${h.created_at}">${ageText(h.created_at)}</time></span></span>
+      </span>
+      ${unread ? html`<span class="hello-dot" role="img" aria-label="Unread"></span>` : ""}
+    </a></article>`;
+  };
+
+  const empty = {
+    waiting: ["No hellos waiting", "When someone wants to connect, their note shows up here. You decide what happens next."],
+    accepted: ["Nothing accepted yet", "Hellos that turned into a connection live here, with contact details for both sides."],
+    sent: ["You have no hellos out", "Find someone you would like to play with or host, and say hello from their profile."],
+    closed: ["Nothing closed", "Hellos that were answered with Not this time, or withdrawn, are kept here."],
+  }[tab];
+  const tabs = HELLO_TABS.map((t) => html`<li><a class="tab" href="/dashboard/hellos${t === "waiting" ? "" : `?tab=${t}`}" ${tab === t ? raw('aria-current="page"') : ""}>${TAB_LABEL[t]}${c[t] ? html` <span class="count"><span class="sr">${c[t]}</span><span aria-hidden="true">${c[t]}</span></span>` : ""}</a></li>`);
+  const body = html`<section class="wrap narrow-wide section">
+    <h1 class="h1">Hellos</h1>
+    <nav class="tabs" aria-label="Hellos"><ul>${tabs}</ul></nav>
+    <p class="muted">Contact details only appear after someone accepts. Not this time is always a fine answer.</p>
+    ${r.results.length ? html`<div class="hello-list">${r.results.map(row)}</div>` : emptyState({ title: empty[0], text: empty[1], action: html`<p><a class="btn btn-primary" href="/venues">Find a venue</a> <a class="btn btn-ghost" href="/artists">Find an artist</a></p>` })}
+  </section>`;
+  return page(ctx, { title: "Hellos", body, noindex: true });
+}
 
 async function contactOf(env, type, id) {
   const r = await env.DB.prepare(`SELECT name, contact_method, contact_value FROM ${type === "artist" ? "artists" : "venues"} WHERE id = ?`).bind(id).first();
@@ -170,87 +290,81 @@ function contactBlock(c, whose) {
   return html`<div class="contact-card"><p class="contact-who">${whose}</p><p class="contact-line"><span class="muted">${label(CONTACT_METHODS, c.contact_method)}:</span> <strong>${shown}</strong></p></div>`;
 }
 
-export async function helloListPage(ctx) {
-  requireUser(ctx);
-  const tab = ctx.url.searchParams.get("tab") === "sent" ? "sent" : "received";
-  const r = await ctx.env.DB.prepare(
-    `SELECT h.*, ${NAME_SQL("from")} AS from_name, ${SLUG_SQL("from")} AS from_slug, ${PLACE_SQL("from")} AS from_place, ${DEMO_SQL("from")} AS from_demo,
-            ${NAME_SQL("to")} AS to_name, ${SLUG_SQL("to")} AS to_slug, ${PLACE_SQL("to")} AS to_place, ${DEMO_SQL("to")} AS to_demo,
-            (SELECT suspended_at IS NOT NULL FROM users WHERE id = ${tab === "sent" ? "h.to_user_id" : "h.from_user_id"}) AS other_suspended
-     FROM hellos h WHERE ${tab === "sent" ? "h.from_user_id = ?1" : "h.to_user_id = ?1 AND h.status != 'withdrawn'"}
-     ORDER BY (h.status = 'pending') DESC, h.created_at DESC LIMIT 100`
-  ).bind(ctx.user.id).all();
-
-  // Blocks either way close a connection: neither side sees the other's contact details any more.
-  const blockRows = await ctx.env.DB.prepare(`SELECT blocker_user_id, blocked_user_id FROM blocks WHERE blocker_user_id = ?1 OR blocked_user_id = ?1`).bind(ctx.user.id).all();
-  const iBlocked = new Set(blockRows.results.filter((b) => b.blocker_user_id === ctx.user.id).map((b) => b.blocked_user_id));
-  const blockedMe = new Set(blockRows.results.filter((b) => b.blocked_user_id === ctx.user.id).map((b) => b.blocker_user_id));
-
-  const items = [];
-  for (const h of r.results) {
-    let contact = null;
-    let mineContact = null;
-    const other = tab === "sent" ? h.to_user_id : h.from_user_id;
-    // A suspended member's connections read as no longer active, and their contact details are hidden, until an admin restores them.
-    const closed = iBlocked.has(other) ? "me" : blockedMe.has(other) || h.other_suspended ? "them" : null;
-    if (h.status === "accepted" && !closed) {
-      // Only parties to an accepted hello ever reach this branch (query is scoped to the viewer).
-      if (tab === "received") (contact = await contactOf(ctx.env, h.from_type, h.from_id)), (mineContact = await contactOf(ctx.env, h.to_type, h.to_id));
-      else (contact = await contactOf(ctx.env, h.to_type, h.to_id)), (mineContact = await contactOf(ctx.env, h.from_type, h.from_id));
-    }
-    items.push({ h, contact, mineContact, closed });
+/** GET /dashboard/hellos/:id. Only the sender and the recipient; anyone else gets the same 404 as a hello that does not exist. */
+export async function helloPage(ctx) {
+  // Signed out: the same 404 for every id (nothing about the hello is looked up), with a way to sign in and come back.
+  if (!ctx.user) {
+    const next = encodeURIComponent(ctx.url.pathname);
+    return page(ctx, {
+      title: "Page not found",
+      status: 404,
+      noindex: true,
+      body: html`<section class="wrap narrow section"><h1 class="h1">We could not find that page</h1><p class="lead">Hellos are only shown to the two people in them. If this one is yours, sign in to see it.</p><p><a class="btn btn-primary" href="/signin?next=${next}">Sign in</a></p></section>`,
+    });
   }
-  const counts = await ctx.env.DB.prepare(`SELECT (SELECT COUNT(*) FROM hellos WHERE to_user_id = ? AND status = 'pending') AS rec`).bind(ctx.user.id).first();
+  requireUser(ctx);
+  const me = ctx.user.id;
+  const id = idParam(ctx.params.id);
+  const h = id && (await ctx.env.DB.prepare(`SELECT h.*, ${SIDE_SQL("from")}, ${SIDE_SQL("to")} FROM hellos h WHERE h.id = ?1 AND (h.to_user_id = ?2 OR h.from_user_id = ?2)`).bind(id, me).first());
+  if (!h) return notFound(ctx);
+  const isRecipient = h.to_user_id === me;
+  const now = nowIso();
+  // Opening it marks it seen. Only ever set once (NULL to a time), so reloading changes nothing.
+  if (isRecipient && !h.seen_at) {
+    await ctx.env.DB.prepare(`UPDATE hellos SET seen_at = ? WHERE id = ? AND to_user_id = ? AND seen_at IS NULL`).bind(now, h.id, me).run();
+    h.seen_at = now;
+  } else if (!isRecipient && !h.sender_seen_at && (h.status === "accepted" || h.status === "declined")) {
+    await ctx.env.DB.prepare(`UPDATE hellos SET sender_seen_at = ? WHERE id = ? AND from_user_id = ? AND sender_seen_at IS NULL`).bind(now, h.id, me).run();
+    h.sender_seen_at = now;
+  }
 
-  const nameLink = (slug, type, name) => (slug ? html`<a href="/${type === "artist" ? "a" : "v"}/${slug}">${name}</a>` : html`${name}`);
-  const blockForm = (h) => html`<form class="inline" method="post" action="/dashboard/hellos/${h.id}/block">${csrfInput(ctx)}<button class="btn btn-link" type="submit">Block</button></form>`;
-  const closedNote = (closed) => (closed === "me" ? html`<p class="muted small">${icon("shield")} You blocked this person. Their contact details and yours are hidden from each other.</p>` : html`<p class="muted small">This connection is no longer active.</p>`);
+  const o = otherSide(h, me);
+  const closed = h.status === "accepted" ? await connectionClosed(ctx.env, me, o.user_id) : null;
+  const other = o.slug ? (o.type === "artist" ? await artistPublicById(ctx.env, h[`${o.side}_id`]) : await venuePublicById(ctx.env, h[`${o.side}_id`])) : null;
+  const card = other && isVisible(other) ? (o.type === "artist" ? artistCard(other) : venueCard(other)) : html`<p class="muted">${o.name} is not showing on the site right now.</p>`;
 
-  const received = (x) => {
-    const { h } = x;
-    return html`<article class="hello-row hello-${h.status}">
-      <div class="hello-head"><h3 class="hello-name">${nameLink(h.from_slug, h.from_type, h.from_name)} ${h.from_demo ? demoBadge() : ""} <span class="badge badge-${h.from_type === "artist" ? "artist" : "venue"}">${h.from_type === "artist" ? "Artist" : "Venue"}</span></h3><p class="muted small">${h.from_place || ""}${h.from_place ? " · " : ""}to ${h.to_name}</p></div>
-      <p class="hello-note">${h.note}</p>
-      ${h.date_from ? html`<p class="small">${icon("calendar")} ${fmtRange(h.date_from, h.date_to || h.date_from)}</p>` : ""}
-      ${h.status === "pending"
-        ? html`<div class="hello-actions">
-            <form class="inline" method="post" action="/dashboard/hellos/${h.id}/accept">${csrfInput(ctx)}<button class="btn btn-primary" type="submit">Accept</button></form>
-            <form class="inline" method="post" action="/dashboard/hellos/${h.id}/decline">${csrfInput(ctx)}<button class="btn btn-ghost" type="submit">Not this time</button></form>
-            ${blockForm(h)}
-            <a class="link-quiet" href="/report?type=hello&amp;id=${h.id}">${icon("flag", "icon-inline")}Report</a>
-          </div>`
-        : h.status === "accepted"
-          ? x.closed
-            ? html`<div class="reveal reveal-closed">${closedNote(x.closed)}</div>`
-            : html`<div class="reveal"><p class="reveal-title">${icon("check")}You are connected</p><div class="contact-grid">${contactBlock(x.contact, `${h.from_name}`)}${contactBlock(x.mineContact, `You (${h.to_name})`)}</div><p class="small muted">Take it from here by email or phone. Before you share your address, read the <a href="/safety">safety guide</a>.</p><div class="hello-actions">${blockForm(h)}<a class="link-quiet" href="/report?type=hello&amp;id=${h.id}">${icon("flag", "icon-inline")}Report</a></div></div>`
-          : html`<p class="muted small">You said not this time.</p>`}
-    </article>`;
-  };
-  const sent = (x) => {
-    const { h } = x;
-    return html`<article class="hello-row hello-${h.status}">
-      <div class="hello-head"><h3 class="hello-name">To ${nameLink(h.to_slug, h.to_type, h.to_name)} ${h.to_demo ? demoBadge() : ""}</h3><p class="muted small">${h.to_place || ""}${h.to_place ? " · " : ""}from ${h.from_name}</p></div>
-      <p class="hello-note">${h.note}</p>
-      ${h.date_from ? html`<p class="small">${icon("calendar")} ${fmtRange(h.date_from, h.date_to || h.date_from)}</p>` : ""}
-      ${h.status === "pending"
-        ? html`<div class="hello-actions"><span class="badge badge-muted">Waiting for a reply</span><form class="inline" method="post" action="/dashboard/hellos/${h.id}/withdraw">${csrfInput(ctx)}<button class="btn btn-link" type="submit">Withdraw</button></form></div>`
-        : h.status === "accepted"
-          ? x.closed
-            ? html`<div class="reveal reveal-closed">${closedNote(x.closed)}</div>`
-            : html`<div class="reveal"><p class="reveal-title">${icon("check")}${h.to_name} said yes</p><div class="contact-grid">${contactBlock(x.contact, h.to_name)}</div><p class="small muted">Take it from here by email or phone. Before you share your address, read the <a href="/safety">safety guide</a>.</p><div class="hello-actions">${blockForm(h)}<a class="link-quiet" href="/report?type=hello&amp;id=${h.id}">${icon("flag", "icon-inline")}Report</a></div></div>`
-          : h.status === "withdrawn"
-            ? html`<p><span class="badge badge-muted">Withdrawn</span></p>`
-            : html`<p><span class="badge badge-muted">Not this time</span></p>`}
-    </article>`;
-  };
+  let reveal = "";
+  if (h.status === "accepted") {
+    if (closed) {
+      reveal = html`<div class="reveal reveal-closed">${closed === "me" ? html`<p class="muted small">${icon("shield")} You blocked this person. Their contact details and yours are hidden from each other.</p>` : html`<p class="muted small">This connection is no longer active.</p>`}</div>`;
+    } else {
+      // Only the two parties reach this branch (the query above is scoped to the viewer).
+      const theirs = await contactOf(ctx.env, o.type, h[`${o.side}_id`]);
+      const mine = isRecipient ? await contactOf(ctx.env, h.to_type, h.to_id) : null;
+      reveal = html`<div class="reveal"><p class="reveal-title">${icon("check")}${isRecipient ? "You are connected" : `${o.name} said yes`}</p><div class="contact-grid">${contactBlock(theirs, o.name)}${mine ? contactBlock(mine, `You (${h.to_name})`) : ""}</div><p class="small muted">Take it from here by email or phone. Before you share your address, read the <a href="/safety">safety guide</a>.</p></div>`;
+    }
+  }
 
-  const body = html`<section class="wrap narrow-wide section">
-    <h1 class="h1">Hellos</h1>
-    <nav class="tabs" aria-label="Hellos"><ul><li><a class="tab" href="/dashboard/hellos" ${tab === "received" ? raw('aria-current="page"') : ""}>Received${counts.rec ? html` <span class="count">${counts.rec}</span>` : ""}</a></li><li><a class="tab" href="/dashboard/hellos?tab=sent" ${tab === "sent" ? raw('aria-current="page"') : ""}>Sent</a></li></ul></nav>
-    <p class="muted">Contact details only appear after someone accepts. Not this time is always a fine answer.</p>
-    ${items.length ? html`<div class="hello-list">${items.map(tab === "sent" ? sent : received)}</div>` : emptyState({ title: tab === "sent" ? "You have not sent any hellos" : "No hellos yet", text: tab === "sent" ? "Find someone you would like to play with or host, and say hello from their profile." : "When someone wants to connect, their note shows up here. You decide what happens next.", action: html`<p><a class="btn btn-primary" href="/venues">Find a venue</a> <a class="btn btn-ghost" href="/artists">Find an artist</a></p>` })}
+  const post = (act, cls, text) => html`<form class="inline" method="post" action="/dashboard/hellos/${h.id}/${act}">${csrfInput(ctx)}<button class="btn ${cls}" type="submit">${text}</button></form>`;
+  const canBlock = isRecipient || h.status === "accepted"; // the same rule helloBlock enforces
+  const actions =
+    h.status === "pending"
+      ? isRecipient
+        ? html`<div class="hello-actions">${post("accept", "btn-primary", "Accept")}${post("decline", "btn-ghost", "Not this time")}</div>`
+        : html`<div class="hello-actions"><span class="badge badge-muted">Waiting for a reply</span>${post("withdraw", "btn-ghost", "Withdraw")}</div>`
+      : "";
+  const more = html`<details class="more-menu" data-me>
+    <summary class="more-summary">More<span class="sr"> actions for this hello</span></summary>
+    <div class="more-panel">
+      <a href="/report?type=hello&amp;id=${h.id}">${icon("flag", "icon-inline")}Report</a>
+      ${canBlock ? html`<form class="inline" method="post" action="/dashboard/hellos/${h.id}/block">${csrfInput(ctx)}<button class="more-block" type="submit">Block</button></form>` : ""}
+    </div>
+  </details>`;
+
+  const title = isRecipient ? `Hello from ${o.name}` : `Your hello to ${o.name}`;
+  const body = html`<section class="wrap narrow section">
+    <p class="crumbs"><a href="/dashboard/hellos${{ pending: isRecipient ? "" : "?tab=sent", accepted: "?tab=accepted", declined: "?tab=closed", withdrawn: "?tab=closed" }[h.status] ?? ""}">Hellos</a> / ${title}</p>
+    <h1 class="h2">${title}</h1>
+    <p class="hello-meta"><span class="hello-status hello-status-${h.status}">${STATUS_LINE[h.status] || h.status}</span><span class="muted"> · <time datetime="${h.created_at}">${ageText(h.created_at)}</time></span>${isRecipient ? html`<span class="muted"> · to ${h.to_name}</span>` : html`<span class="muted"> · from ${h.from_name}</span>`}</p>
+    <p class="hello-note hello-note-full">${h.note}</p>
+    ${h.date_from ? html`<p class="small">${icon("calendar")} <span class="muted">Dates:</span> ${fmtRange(h.date_from, h.date_to || h.date_from)}</p>` : ""}
+    <div class="hello-card"><h2 class="h3">${isRecipient ? "From" : "To"}</h2>${card}</div>
+    ${reveal}
+    <div class="hello-bar">${actions}${more}</div>
+    ${h.status === "declined" ? html`<p class="muted small">${isRecipient ? "You said not this time." : "They said not this time."}</p>` : ""}
+    ${h.status === "withdrawn" ? html`<p class="muted small">This hello was withdrawn.</p>` : ""}
   </section>`;
-  return page(ctx, { title: "Hellos", body, noindex: true });
+  return page(ctx, { title, body, noindex: true });
 }
 
 async function myReceived(ctx) {
@@ -262,15 +376,14 @@ export async function helloAccept(ctx) {
   await mutation(ctx);
   const h = await myReceived(ctx);
   if (!h) return notFound(ctx);
-  if (h.status !== "pending") return redirect("/dashboard/hellos");
-  await ctx.env.DB.prepare(`UPDATE hellos SET status = 'accepted', responded_at = ? WHERE id = ? AND to_user_id = ? AND status = 'pending'`).bind(nowIso(), h.id, ctx.user.id).run();
-  return redirect("/dashboard/hellos?notice=accepted");
+  if (h.status === "pending") await ctx.env.DB.prepare(`UPDATE hellos SET status = 'accepted', responded_at = ?1, seen_at = COALESCE(seen_at, ?1) WHERE id = ? AND to_user_id = ? AND status = 'pending'`).bind(nowIso(), h.id, ctx.user.id).run();
+  return redirect(`/dashboard/hellos/${h.id}?notice=accepted`);
 }
 export async function helloDecline(ctx) {
   await mutation(ctx);
   const h = await myReceived(ctx);
   if (!h) return notFound(ctx);
-  await ctx.env.DB.prepare(`UPDATE hellos SET status = 'declined', responded_at = ? WHERE id = ? AND to_user_id = ? AND status = 'pending'`).bind(nowIso(), h.id, ctx.user.id).run();
+  await ctx.env.DB.prepare(`UPDATE hellos SET status = 'declined', responded_at = ?1, seen_at = COALESCE(seen_at, ?1) WHERE id = ? AND to_user_id = ? AND status = 'pending'`).bind(nowIso(), h.id, ctx.user.id).run();
   return redirect("/dashboard/hellos?notice=declined");
 }
 
@@ -286,19 +399,19 @@ export async function helloBlock(ctx) {
   const other = h.to_user_id === ctx.user.id ? h.from_user_id : h.to_user_id;
   await ctx.env.DB.batch([
     ctx.env.DB.prepare(`INSERT OR IGNORE INTO blocks (blocker_user_id, blocked_user_id, created_at) VALUES (?,?,?)`).bind(ctx.user.id, other, nowIso()),
-    ctx.env.DB.prepare(`UPDATE hellos SET status = 'declined', responded_at = ? WHERE to_user_id = ? AND from_user_id = ? AND status = 'pending'`).bind(nowIso(), ctx.user.id, other),
+    ctx.env.DB.prepare(`UPDATE hellos SET status = 'declined', responded_at = ?1, seen_at = COALESCE(seen_at, ?1) WHERE to_user_id = ? AND from_user_id = ? AND status = 'pending'`).bind(nowIso(), ctx.user.id, other),
   ]);
-  return redirect(h.to_user_id === ctx.user.id ? "/dashboard/hellos?notice=blocked" : "/dashboard/hellos?tab=sent&notice=blocked");
+  return redirect(h.to_user_id === ctx.user.id ? "/dashboard/hellos?notice=blocked" : "/dashboard/hellos?tab=accepted&notice=blocked");
 }
 
-/** Withdraw keeps the row (status 'withdrawn'): it still counts toward the daily cap and stays reportable. */
+/** Withdraw keeps the row (status 'withdrawn'): it still counts toward the cap and stays reportable. */
 export async function helloWithdraw(ctx) {
   await mutation(ctx);
   const id = idParam(ctx.params.id);
   const h = id && (await ctx.env.DB.prepare(`SELECT * FROM hellos WHERE id = ? AND from_user_id = ?`).bind(id, ctx.user.id).first());
   if (!h) return notFound(ctx);
   if (h.status === "pending") await ctx.env.DB.prepare(`UPDATE hellos SET status = 'withdrawn', responded_at = ? WHERE id = ? AND from_user_id = ? AND status = 'pending'`).bind(nowIso(), h.id, ctx.user.id).run();
-  return redirect("/dashboard/hellos?tab=sent&notice=withdrawn");
+  return redirect("/dashboard/hellos?tab=closed&notice=withdrawn");
 }
 
 // ---------------- reports ----------------

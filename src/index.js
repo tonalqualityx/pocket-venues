@@ -77,6 +77,7 @@ add("GET", "/dashboard/alerts", dash.alertsPage);
 add("POST", "/dashboard/alerts/:id/dismiss", dash.alertDismiss);
 add("POST", "/dashboard/alerts/:id/mute", dash.alertMute);
 add("GET", "/dashboard/hellos", hellos.helloListPage);
+add("GET", "/dashboard/hellos/:id", hellos.helloPage);
 add("POST", "/dashboard/hellos/:id/accept", hellos.helloAccept);
 add("POST", "/dashboard/hellos/:id/decline", hellos.helloDecline);
 add("POST", "/dashboard/hellos/:id/block", hellos.helloBlock);
