@@ -183,11 +183,11 @@ test("allowance: 5 pending or used, withdrawn and expired ones give the spot bac
   for (let i = 0; i < 7; i++) assert.equal((await make(admin)).status, 200);
 });
 
-test("the dashboard shows the Invite someone card with the count", async () => {
+test("the dashboard shows the Invites left tile with the count", async () => {
   const m = await newUser("card");
   await make(m);
   const d = await m.get("/dashboard");
-  assert.match(stripTags(d.text), /Invite someone 4 invites left/);
+  assert.match(stripTags(d.text), /4 Invites left/);
   assert.match(d.text, /href="\/invites"/);
 });
 

@@ -512,6 +512,23 @@ select.sp-input { cursor: pointer; }
 .quick:hover { box-shadow: var(--shadow); color: var(--ink); }
 .quick .icon { width: 26px; height: 26px; color: var(--clay); margin-top: 2px; }
 .quick span span { display: block; font-size: 14px; }
+.dash-waiting { margin-top: 24px; }
+.hello-row-dash .hello-link { padding-right: 16px; }
+.hello-actions-row { padding: 0 16px 16px 88px; margin-top: 0; }
+@media (max-width: 520px) { .hello-actions-row { padding-left: 16px; } }
+.tiles { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-top: 24px; }
+.tile { display: flex; gap: 14px; align-items: center; min-height: 44px; padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); text-decoration: none; color: var(--ink); }
+.tile:hover { box-shadow: var(--shadow); color: var(--ink); }
+.tile .icon { width: 26px; height: 26px; color: var(--clay); flex: none; }
+.tile-n { display: block; font-family: var(--display); font-size: 28px; font-weight: 600; line-height: 1.1; }
+.tile-l { display: block; font-size: 14.5px; color: var(--ink-2); }
+.welcome-card { margin-top: 24px; padding: 20px 24px; border: 1px solid var(--line); border-left: 6px solid var(--marigold); border-radius: 16px; background: var(--card); }
+.steps li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; min-height: 44px; }
+.steps .icon { color: var(--control); }
+.steps a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
+.step-text { display: inline-flex; gap: 10px; align-items: center; }
+.step-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.dash-safety { margin-top: 32px; max-width: 320px; }
 
 /* alerts + hellos */
 .alert-week { margin-top: 28px; }

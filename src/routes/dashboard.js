@@ -1,7 +1,7 @@
 import { html, raw } from "../lib/html.js";
 import { redirect } from "../lib/http.js";
 import { nowIso, fmtRange, weekStart, fmtDay, today } from "../lib/dates.js";
-import { computeAlerts, alertFeed, groupByTour } from "../lib/alerts.js";
+import { computeAlerts, alertFeed, groupByTour, unseenAlertCount } from "../lib/alerts.js";
 import { label, LINEUPS, VENUE_TYPES, DRAW, TOUR_NEEDS, ARTIST_PAY } from "../lib/options.js";
 import { myArtists, myVenues, upcomingTours, ownedVenue } from "../lib/queries.js";
 import { wordCount } from "../lib/validate.js";
@@ -10,6 +10,7 @@ import { artistMedia, venueMedia, icon, demoBadge, csrfInput, emptyState, genreC
 import { artistArt } from "../lib/art.js";
 import { inviteOnly, invitesLeft } from "../lib/invites.js";
 import { mutation, requireUser, idParam } from "./util.js";
+import { dashboardWaiting } from "./hellos.js";
 
 function artistChecklist(a, tours) {
   return [
@@ -53,11 +54,7 @@ export async function dashboardPage(ctx) {
 
   let panel = html``;
   if (!all.length) {
-    panel = emptyState({
-      title: "Your profile is not live yet",
-      text: "Make one for the music you play, one for a room you host, or both. It takes about five minutes.",
-      action: html`<p><a class="btn btn-primary" href="/dashboard/artists/new">${icon("music")}I play music</a> <a class="btn btn-primary btn-pine" href="/dashboard/venues/new">${icon("home")}I have a room</a></p>`,
-    });
+    panel = html``; // the welcome card carries the two make-a-profile buttons
   } else if (cur.kind === "a") {
     const a = cur.row;
     const tours = await upcomingTours(ctx.env, a.id, { includeHidden: true });
@@ -90,22 +87,62 @@ export async function dashboardPage(ctx) {
       </div></article>`;
   }
 
-  let invite = "";
-  if (inviteOnly(ctx.env, ctx.settings)) {
-    const left = await invitesLeft(ctx.env, ctx.user, ctx.settings);
-    const sub = ctx.user.can_invite === 0 ? "Inviting is paused on your account" : left === null ? "Bring in people you would vouch for" : `${left} ${left === 1 ? "invite" : "invites"} left`;
-    invite = html`<a class="quick" href="/invites">${icon("plus")}<span><strong>Invite someone</strong><span class="muted">${sub}</span></span></a>`;
+  // Waiting for you (plan 6.2): up to three received hellos, answered on the row.
+  const waiting = await dashboardWaiting(ctx);
+
+  // Tiles: unseen alerts (venue owners only, the nav's rule) and invites left (only while invite-only is in force).
+  const invOn = inviteOnly(ctx.env, ctx.settings);
+  const left = invOn ? await invitesLeft(ctx.env, ctx.user, ctx.settings) : null;
+  const tiles = [];
+  if (venues.length) {
+    const n = await unseenAlertCount(ctx.env, ctx.user.id);
+    tiles.push(html`<li><a class="tile" href="/dashboard/alerts">${icon("bell")}<span><span class="tile-n">${n}</span><span class="tile-l">New touring alerts</span></span></a></li>`);
   }
+  if (invOn) {
+    const paused = ctx.user.can_invite === 0;
+    const n = paused ? "Paused" : left === null ? "No limit" : left;
+    const l = paused ? "Inviting is paused on your account" : left === null ? "Invites: bring in people you would vouch for" : left === 1 ? "Invite left" : "Invites left";
+    tiles.push(html`<li><a class="tile" href="/invites">${icon("plus")}<span><span class="tile-n">${n}</span><span class="tile-l">${l}</span></span></a></li>`);
+  }
+
+  // Welcome card: each step shows only until it is done; the card goes when none are left.
+  const steps = [];
+  if (!all.length) {
+    steps.push(html`<li class="step-first"><span class="step-text">${icon("plus")}<strong>Make a profile</strong></span><span class="step-buttons"><a class="btn btn-primary" href="/dashboard/artists/new">${icon("music")}I play music</a> <a class="btn btn-primary btn-pine" href="/dashboard/venues/new">${icon("home")}I have a room</a></span></li>`);
+  } else {
+    // Done once any profile has a photo; until then, link to the first profile.
+    const hasPhoto = artists.some((a) => a.image_id) || venues.some((v) => v.image_id);
+    if (!hasPhoto) {
+      const href = artists.length ? `/dashboard/artists/${artists[0].id}/edit#photo` : `/dashboard/venues/${venues[0].id}/edit#photo`;
+      steps.push(html`<li>${icon("plus")}<a href="${href}">Add a photo</a></li>`);
+    }
+    const hasTrack = artists.some((a) => a.embeds.length > 0) || venues.some((v) => v.alerts_on);
+    if (!hasTrack) {
+      const art = artists[0];
+      const ven = venues[0];
+      const trackLink = art ? html`<a href="/dashboard/artists/${art.id}/edit">${ven ? "Add a track" : "Add a track to listen to"}</a>` : "";
+      const alertsLink = ven ? html`<a href="/dashboard/venues/${ven.id}/edit#alerts">${art ? "turn on touring alerts" : "Turn on touring alerts"}</a>` : "";
+      steps.push(html`<li>${icon("plus")}<span>${trackLink}${art && ven ? " or " : ""}${alertsLink}</span></li>`);
+    }
+    if (invOn && ctx.user.can_invite !== 0 && (left === null || left > 0)) {
+      const made = await ctx.env.DB.prepare(`SELECT COUNT(*) AS n FROM invites WHERE inviter_user_id = ?`).bind(ctx.user.id).first();
+      if (!made?.n) steps.push(html`<li>${icon("plus")}<a href="/invites">Invite someone you would vouch for</a></li>`);
+    }
+  }
+  const welcome = steps.length ? html`<section class="welcome-card" aria-labelledby="wc-h"><h2 class="h3" id="wc-h">Getting started</h2><ul class="steps">${steps}</ul></section>` : "";
 
   const body = html`<section class="wrap section dash">
     <h1 class="h1">Hi ${first}</h1>
+    ${waiting}
+    ${tiles.length ? html`<ul class="tiles" aria-label="At a glance">${tiles}</ul>` : ""}
+    ${welcome}
     ${all.length ? html`<nav class="switcher" aria-label="Your profiles"><ul>
       ${all.map((p) => html`<li><a class="avatar-chip avatar-${p.kind === "a" ? "artist" : "venue"}" href="/dashboard?profile=${p.kind}:${p.row.id}" ${p === cur ? raw('aria-current="true"') : ""}><span class="avatar-art">${p.kind === "a" ? artistArt(p.row.name) : venueMedia(p.row)}</span><span class="avatar-text"><span class="avatar-name">${p.row.name}</span><span class="avatar-kind">${p.kind === "a" ? "Artist" : "Venue"}</span></span></a></li>`)}
       <li><a class="avatar-chip avatar-add" href="/dashboard/artists/new">${icon("plus")}<span class="avatar-text"><span class="avatar-name">Artist profile</span><span class="avatar-kind">Add</span></span></a></li>
       <li><a class="avatar-chip avatar-add" href="/dashboard/venues/new">${icon("plus")}<span class="avatar-text"><span class="avatar-name">Venue</span><span class="avatar-kind">Add</span></span></a></li>
     </ul></nav>` : ""}
     ${panel}
-    ${all.length || invite ? html`<div class="quicklinks">${all.length ? html`<a class="quick" href="/dashboard/hellos">${icon("mail")}<span><strong>Hellos</strong><span class="muted">Notes from people who want to connect</span></span></a><a class="quick" href="/dashboard/alerts">${icon("bell")}<span><strong>Touring alerts</strong><span class="muted">Artists passing near your spaces</span></span></a><a class="quick" href="/safety">${icon("shield")}<span><strong>Safety guide</strong><span class="muted">Before you meet anyone</span></span></a>` : ""}${invite}</div>` : ""}
+    <p class="dash-safety"><a class="quick" href="/safety">${icon("shield")}<span><strong>Safety guide</strong><span class="muted">Before you meet anyone</span></span></a></p>
   </section>`;
   return page(ctx, { title: "Dashboard", body, noindex: true });
 }

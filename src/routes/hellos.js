@@ -386,12 +386,46 @@ export async function helloAccept(ctx) {
   }
   return redirect(`/dashboard/hellos/${h.id}?notice=accepted`);
 }
+// Where Not this time may send the member back to. A fixed allowlist: the form says a key, never a URL.
+const DECLINE_BACK = { dashboard: "/dashboard" };
 export async function helloDecline(ctx) {
-  await mutation(ctx);
+  const form = await mutation(ctx);
   const h = await myReceived(ctx);
   if (!h) return notFound(ctx);
   await ctx.env.DB.prepare(`UPDATE hellos SET status = 'declined', responded_at = ?1, seen_at = COALESCE(seen_at, ?1) WHERE id = ? AND to_user_id = ? AND status = 'pending'`).bind(nowIso(), h.id, ctx.user.id).run();
-  return redirect("/dashboard/hellos?notice=declined");
+  const back = Object.hasOwn(DECLINE_BACK, String(form.get("back") || "")) ? DECLINE_BACK[form.get("back")] : "/dashboard/hellos";
+  return redirect(`${back}?notice=declined`);
+}
+
+/**
+ * The dashboard's "Waiting for you" (plan 6.2): the newest three hellos the member received and has not answered,
+ * the same set as the inbox's Waiting tab, each with Accept and Not this time on the row. Nothing at all when none wait.
+ * The buttons post to the inbox's own accept and decline routes; Not this time carries back=dashboard to return here.
+ */
+export async function dashboardWaiting(ctx) {
+  const me = ctx.user.id;
+  const r = await ctx.env.DB.prepare(
+    `SELECT h.*, ${SIDE_SQL("from")}, ${SIDE_SQL("to")} FROM hellos h WHERE ${TAB_WHERE.waiting} ORDER BY h.created_at DESC, h.id DESC LIMIT 3`
+  ).bind(me).all();
+  if (!r.results.length) return "";
+  const row = (h) => {
+    const o = otherSide(h, me);
+    return html`<article class="hello-row hello-pending hello-row-dash"><a class="hello-link" href="/dashboard/hellos/${h.id}">
+      <span class="hello-thumb">${artOf(o)}</span>
+      <span class="hello-main">
+        <span class="hello-top"><span class="hello-name">${o.name}</span> ${typeChip(o.type)}${o.demo ? html` ${demoBadge()}` : ""}</span>
+        <span class="hello-line">${oneLine(h.note)}</span>
+        <span class="hello-meta"><span class="muted"><time datetime="${h.created_at}">${ageText(h.created_at)}</time></span></span>
+      </span>
+    </a>
+    <div class="hello-actions hello-actions-row">
+      <form class="inline" method="post" action="/dashboard/hellos/${h.id}/accept">${csrfInput(ctx)}<button class="btn btn-primary" type="submit">Accept<span class="sr"> hello from ${o.name}</span></button></form>
+      <form class="inline" method="post" action="/dashboard/hellos/${h.id}/decline">${csrfInput(ctx)}<input type="hidden" name="back" value="dashboard"><button class="btn btn-ghost" type="submit">Not this time<span class="sr"> for ${o.name}</span></button></form>
+    </div></article>`;
+  };
+  return html`<section class="dash-waiting" aria-labelledby="wait-h"><h2 class="h3" id="wait-h">Waiting for you</h2>
+    <div class="hello-list">${r.results.map(row)}</div>
+    <p><a class="btn btn-link" href="/dashboard/hellos">See all hellos</a></p></section>`;
 }
 
 /**

@@ -161,7 +161,7 @@ test("word limits: bio and description are capped at 200 words, tour notes at 50
 test("dashboard shows every profile the user owns and an empty state for a new user", async () => {
   const c = await newUser("multi");
   const empty = await c.get("/dashboard");
-  assert.match(stripTags(empty.text), /Your profile is not live yet/);
+  assert.match(stripTags(empty.text), /Make a profile/);
   const a = await createArtist(c);
   const v = await createVenue(c);
   const d = await c.get("/dashboard");
