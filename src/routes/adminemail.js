@@ -16,6 +16,8 @@ const MODES = {
   demo: "Logged only, demo mode",
   failed: "Failed",
   suppressed: "Not sent, no account for that address",
+  capped: "Not sent, over the daily limit of hello emails",
+  sending: "Sending",
 };
 
 /** "dana@example.com" becomes "d***a@e***.com": enough to recognise, never enough to mail. */
@@ -51,7 +53,7 @@ export async function adminEmail(ctx) {
           <p><strong>${KINDS[x.kind] || x.kind}</strong> to <span data-masked>${maskEmail(x.to_email)}</span></p>
           <p class="muted small">${MODES[x.mode] || x.mode} · <time datetime="${x.created_at}">${stamp(x.created_at)}</time></p>
         </li>`)}</ol>`
-      : emptyState({ title: "No emails yet", text: "Sign-in links, invites and digests show up here as they go out." })}
+      : emptyState({ title: "No emails yet", text: "Sign-in links, invites, hello emails and digests show up here as they go out." })}
   </section>`;
   return page(ctx, { title: "Email log", body, noindex: true });
 }

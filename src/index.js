@@ -21,6 +21,7 @@ import * as invites from "./routes/invites.js";
 import * as admin from "./routes/admin.js";
 import * as adminReports from "./routes/adminreports.js";
 import * as adminEmail from "./routes/adminemail.js";
+import * as account from "./routes/account.js";
 
 const routes = [];
 function add(method, pattern, handler) {
@@ -74,6 +75,8 @@ add("POST", "/dashboard/tours/:id/edit", tours.tourUpdate);
 add("POST", "/dashboard/tours/:id/delete", tours.tourDelete);
 add("POST", "/dashboard/tours/:id/hide", tours.tourHide);
 add("GET", "/dashboard/alerts", dash.alertsPage);
+// Before the :id routes, which would otherwise take "setup-card" as an alert id.
+add("POST", "/dashboard/alerts/setup-card/dismiss", dash.alertsCardDismiss);
 add("POST", "/dashboard/alerts/:id/dismiss", dash.alertDismiss);
 add("POST", "/dashboard/alerts/:id/mute", dash.alertMute);
 add("GET", "/dashboard/hellos", hellos.helloListPage);
@@ -86,6 +89,10 @@ add("GET", "/hello/new", hellos.helloNewPage);
 add("POST", "/hello/new", hellos.helloSend);
 add("GET", "/report", (ctx) => hellos.reportPage(ctx));
 add("POST", "/report", hellos.reportPost);
+
+add("GET", "/account/notifications", account.notificationsPage);
+add("POST", "/account/notifications", account.notificationsSave);
+add("POST", "/account/notifications/venues/:id", account.venueAlertsSave);
 
 add("GET", "/about", pages.aboutPage);
 add("GET", "/safety", pages.safetyPage);

@@ -9,6 +9,7 @@ import { page, notFound, errorPage } from "../views/layout.js";
 import { icon, csrfInput, textareaField, textField, selectField, choiceGroup, errorSummary, emptyState, demoBadge, artistMedia, venueMedia, artistCard, venueCard } from "../views/components.js";
 import { artistArt, venueArt } from "../lib/art.js";
 import { mutation, requireUser, idParam, halt } from "./util.js";
+import { notifyHello, later } from "../lib/notices.js";
 
 export const HELLO_DAILY_CAP = 10;
 export const REPORT_DAILY_CAP = 10;
@@ -140,6 +141,8 @@ export async function helloSend(ctx) {
     throw e;
   }
   if (!res.meta.changes) return capRefusal();
+  // Tell the recipient (unless they turned hello emails off). Names and a link only: never the note.
+  await later(ctx, notifyHello(ctx.env, res.meta.last_row_id, "hello"));
   if (alertId && t.type === "artist") {
     // One answer covers the whole tour card: mark every alert for this artist's tour at this owner's venues.
     await ctx.env.DB.prepare(
@@ -376,7 +379,11 @@ export async function helloAccept(ctx) {
   await mutation(ctx);
   const h = await myReceived(ctx);
   if (!h) return notFound(ctx);
-  if (h.status === "pending") await ctx.env.DB.prepare(`UPDATE hellos SET status = 'accepted', responded_at = ?1, seen_at = COALESCE(seen_at, ?1) WHERE id = ? AND to_user_id = ? AND status = 'pending'`).bind(nowIso(), h.id, ctx.user.id).run();
+  if (h.status === "pending") {
+    const res = await ctx.env.DB.prepare(`UPDATE hellos SET status = 'accepted', responded_at = ?1, seen_at = COALESCE(seen_at, ?1) WHERE id = ? AND to_user_id = ? AND status = 'pending'`).bind(nowIso(), h.id, ctx.user.id).run();
+    // Only the request that actually accepted it emails the sender, so a double click sends one notice.
+    if (res.meta.changes) await later(ctx, notifyHello(ctx.env, h.id, "accepted"));
+  }
   return redirect(`/dashboard/hellos/${h.id}?notice=accepted`);
 }
 export async function helloDecline(ctx) {

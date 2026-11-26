@@ -174,10 +174,13 @@ export async function alertsPage(ctx) {
     <h1 class="h1">Touring alerts</h1>
     <p class="lead lead-sm">Artists passing through near your space. Say hello to the ones you like. Artists never see who was alerted.</p>
     ${venues.length > 1 ? html`<nav class="switcher switcher-sm" aria-label="Filter by space"><ul><li><a class="avatar-chip" href="/dashboard/alerts" ${!pick ? raw('aria-current="true"') : ""}><span class="avatar-text"><span class="avatar-name">All spaces</span></span></a></li>${venues.map((v) => html`<li><a class="avatar-chip" href="/dashboard/alerts?venue=${v.id}" ${pick?.id === v.id ? raw('aria-current="true"') : ""}><span class="avatar-text"><span class="avatar-name">${v.name}</span></span></a></li>`)}</ul></nav>` : ""}
+    ${setupCard(ctx, venues)}
     ${alertVenues.length
       ? html`<ul class="alert-settings">${alertVenues.map((v) => html`<li><span><strong>${v.name}</strong> · ${v.alerts_paused ? "paused" : "on"} · within ${v.alert_radius} miles${v.alert_genres.length ? ` · ${v.alert_genres.slice(0, 3).join(", ")}${v.alert_genres.length > 3 ? " +" + (v.alert_genres.length - 3) : ""}` : " · all genres"}</span>
-          <span class="alert-set-actions"><form class="inline" method="post" action="/dashboard/venues/${v.id}/pause">${csrfInput(ctx)}<input type="hidden" name="paused" value="${v.alerts_paused ? "0" : "1"}"><button class="btn btn-link" type="submit">${v.alerts_paused ? "Resume" : "Pause"}</button></form><a class="btn btn-link" href="/dashboard/venues/${v.id}/edit#alerts">Settings</a></span></li>`)}</ul>`
-      : html`<div class="coach">${icon("bell")}<div><h2 class="h4">Get notified when artists pass near you</h2><p>Turn on touring alerts for a space and we will tell you when someone is on the road nearby. You pick the distance and genres.</p>${venues.length ? html`<p><a class="btn btn-primary btn-pine" href="/dashboard/venues/${venues[0].id}/edit#alerts">Turn on alerts</a></p>` : html`<p><a class="btn btn-primary btn-pine" href="/dashboard/venues/new">List your space first</a></p>`}</div></div>`}
+          <span class="alert-set-actions"><form class="inline" method="post" action="/dashboard/venues/${v.id}/pause">${csrfInput(ctx)}<input type="hidden" name="paused" value="${v.alerts_paused ? "0" : "1"}"><button class="btn btn-link" type="submit">${v.alerts_paused ? "Resume" : "Pause"}</button></form><a class="btn btn-link" href="/account/notifications#venue-${v.id}">Settings</a></span></li>`)}</ul>`
+      : venues.length
+        ? (ctx.user.alerts_card_dismissed_at ? html`<p class="muted">Touring alerts are off for your spaces. You can turn them on in <a href="/account/notifications">notification settings</a>.</p>` : "")
+        : html`<div class="coach">${icon("bell")}<div><h2 class="h4">Get told when artists pass near you</h2><p>Touring alerts are for spaces. List yours and we will tell you when someone is on the road nearby.</p><p><a class="btn btn-primary btn-pine" href="/dashboard/venues/new">List your space first</a></p></div></div>`}
     ${groups.length
       ? html`${[...weeks.entries()].map(([k, items]) => html`<section class="alert-week" aria-labelledby="w-${k}"><h2 class="h4 week-h" id="w-${k}">${k === t0 ? "This week" : `Week of ${fmtDay(k)}`}</h2>${items.map(row)}</section>`)}${more}`
       : alertVenues.length
@@ -185,6 +188,30 @@ export async function alertsPage(ctx) {
         : ""}
   </section>`;
   return page(ctx, { title: "Touring alerts", body, noindex: true });
+}
+
+/**
+ * The set-up card (plan 6.5): shown atop the feed while one of the member's venues has touring alerts off, until they close it.
+ * One button to the settings (the first such venue's block on /account/notifications) and a close button.
+ */
+function setupCard(ctx, venues) {
+  const off = venues.filter((v) => !v.alerts_on);
+  if (!off.length || ctx.user.alerts_card_dismissed_at) return "";
+  const text = off.length === venues.length
+    ? "Turn on touring alerts and we will tell you when someone is on the road nearby. You pick the distance and the genres."
+    : `Touring alerts are off for ${off.length === 1 ? off[0].name : `${off.length} of your spaces`}. Turn them on and we will tell you when someone is on the road nearby.`;
+  return html`<aside class="coach setup-card" aria-labelledby="setup-h" data-setup-card>${icon("bell")}<div>
+    <h2 class="h4" id="setup-h">Get told when artists pass near you</h2><p>${text}</p>
+    <p><a class="btn btn-primary btn-pine" href="/account/notifications#venue-${off[0].id}">Set up touring alerts</a></p></div>
+    <form class="setup-close" method="post" action="/dashboard/alerts/setup-card/dismiss">${csrfInput(ctx)}<button class="btn btn-link" type="submit">Dismiss<span class="sr"> the touring alerts card</span></button></form>
+  </aside>`;
+}
+
+/** Close the set-up card for good. The settings stay one click away in the Me menu. */
+export async function alertsCardDismiss(ctx) {
+  await mutation(ctx);
+  await ctx.env.DB.prepare(`UPDATE users SET alerts_card_dismissed_at = ? WHERE id = ? AND alerts_card_dismissed_at IS NULL`).bind(nowIso(), ctx.user.id).run();
+  return redirect("/dashboard/alerts");
 }
 
 async function ownedAlert(ctx, id) {

@@ -20,7 +20,8 @@ export async function loadSession(env, request) {
   if (!tok || tok.length < 20 || tok.length > 128) return null;
   const hash = await sha256Hex(tok);
   const row = await env.DB.prepare(
-    `SELECT s.id AS session_id, s.csrf, s.expires_at, u.id, u.email, u.display_name, u.role_pref, u.is_admin, u.can_invite, u.adult_confirmed_at, u.verified_at, u.created_at, u.last_seen_at
+    `SELECT s.id AS session_id, s.csrf, s.expires_at, u.id, u.email, u.display_name, u.role_pref, u.is_admin, u.can_invite, u.adult_confirmed_at, u.verified_at, u.created_at, u.last_seen_at,
+            u.email_hellos, u.email_accepts, u.email_digest, u.alerts_card_dismissed_at
      FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.suspended_at IS NULL`
   ).bind(hash).first();
   if (!row || row.expires_at < nowIso()) return null;

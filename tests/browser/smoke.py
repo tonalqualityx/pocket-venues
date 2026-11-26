@@ -303,6 +303,7 @@ def main():
             ("hello new", f"/hello/new?to=a:{a_tour}", 200),
             ("hello new venue", "/hello/new?to=v:ames-porch", 200),
             ("invites", "/invites", 200),
+            ("notifications", "/account/notifications", 200),
             ("report", f"/report?type=artist&id=3", 200),
             ("own artist public view", f"/a/{a_main}", 200),
         ]

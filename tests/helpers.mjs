@@ -12,6 +12,11 @@ export const rnd = (n = 6) => randomBytes(n).toString("hex").slice(0, n);
 // What the always-pass Turnstile test key accepts as a token. Local dev runs with that key (see scripts/dev-start.sh).
 export const TS_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
 
+// Set by sql(). While a synchronous sql() call blocks the event loop, wrangler dev may close an idle keep-alive socket; the close
+// sits unread until the loop turns. request() yields once after a sql() call so the pool drops that socket before the next fetch
+// instead of sending a POST down it and failing with "other side closed".
+let sqlRan = false;
+
 let ipCounter = 0;
 const nextIp = () => `10.${(process.pid >> 8) & 255}.${process.pid & 255}.${(++ipCounter % 250) + 1}`;
 
@@ -48,6 +53,10 @@ export class Client {
     }
     if (multipart) payload = multipart;
     if (method !== "GET" && origin) h.Origin = origin;
+    if (sqlRan) {
+      sqlRan = false;
+      await new Promise((r) => setTimeout(r, 25));
+    }
     let res;
     try {
       res = await fetch(BASE + path, { method, headers: h, body: method === "GET" ? undefined : payload, redirect });
@@ -250,6 +259,7 @@ export async function createTour(c, artistId, { title = "Test Tour " + rnd(4), s
 
 // ---- local DB (read-only checks, and the cron test) ----
 export function sql(query) {
+  sqlRan = true;
   // A second process reads the same SQLite files the dev server writes, so a busy lock is normal. Retry a few times.
   let last;
   for (let attempt = 0; attempt < 10; attempt++) {

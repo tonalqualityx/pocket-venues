@@ -118,7 +118,23 @@ export async function unseenAlertCount(env, userId) {
 }
 
 /**
- * Daily digest: one email per venue owner covering alerts not yet emailed.
+ * The digest subject: one plain sentence with the number of artists and the space they pass near (plan 6.5),
+ * "2 artists are passing near The Back Room this week". "this week" only when every stop starts within seven days.
+ * Two spaces are both named; three or more name the first and count the rest.
+ */
+export function digestSubject(rows, now = new Date()) {
+  const artists = new Set(rows.map((x) => x.artist_id ?? x.artist_name)).size;
+  const spaces = [...new Set(rows.map((x) => String(x.venue_name || "").replace(/[\r\n]+/g, " ").trim()))];
+  const where = spaces.length === 1 ? spaces[0] : spaces.length === 2 ? `${spaces[0]} and ${spaces[1]}` : `${spaces[0]} and ${spaces.length - 1} other spaces`;
+  const weekEnd = new Date(now);
+  weekEnd.setUTCDate(weekEnd.getUTCDate() + 6);
+  const soon = rows.every((x) => String(x.date_from) <= today(weekEnd));
+  return `${artists} ${artists === 1 ? "artist is" : "artists are"} passing near ${where}${soon ? " this week" : ""}`;
+}
+
+/**
+ * Daily digest: one email per venue owner covering alerts not yet emailed. Owners who turned the digest off
+ * (users.email_digest = 0) are skipped and their alerts stay unemailed, so turning it back on sends the ones still ahead.
  * Returns [{to, count, subject}]. In demo mode nothing is sent; the digest is logged to email_log.
  * Rows are claimed first (UPDATE ... WHERE emailed_at IS NULL RETURNING), so two overlapping runs never email the same alert;
  * only the rows this run claimed are sent. If the send fails the claim is released for tomorrow.
@@ -127,10 +143,10 @@ export async function runDigest(env) {
   const r = await env.DB.prepare(
     `SELECT al.id, al.distance_mi, u.id AS user_id, u.email, v.name AS venue_name,
             s.date_from, s.date_to, sp.name AS stop_place, sp.state AS stop_state, t.id AS tour_id, t.title AS tour_title,
-            a.name AS artist_name, a.genres, a.lineup
+            a.id AS artist_id, a.name AS artist_name, a.genres, a.lineup
      FROM tour_alerts al
      JOIN venues v ON v.id = al.venue_id AND v.alerts_on = 1 AND v.alerts_paused = 0 AND v.status = 'active' AND v.admin_hidden = 0
-     JOIN users u ON u.id = v.user_id
+     JOIN users u ON u.id = v.user_id AND u.email_digest = 1
      JOIN tour_stops s ON s.id = al.stop_id
      JOIN tours t ON t.id = al.tour_id AND t.status = 'live' AND t.admin_hidden = 0
      JOIN artists a ON a.id = al.artist_id AND a.status = 'active' AND a.admin_hidden = 0
@@ -161,13 +177,13 @@ export async function runDigest(env) {
     const rows = candidates.filter((x) => claimedIds.has(x.id));
     if (!rows.length) continue;
     const n = rows.length;
-    const subject = n === 1 ? "1 artist is passing near your space" : `${n} artists are passing near your space`;
+    const subject = digestSubject(rows);
     const lines = [`${n === 1 ? "An artist is" : "Artists are"} passing through near your space on Pocket Venues.`, ""];
     for (const x of rows) {
       lines.push(`${x.artist_name}: near ${x.stop_place}, ${x.stop_state}, ${fmtRange(x.date_from, x.date_to)}, ${x.distance_mi} mi from ${x.venue_name}`);
       lines.push(`  ${x.tour_title}  ${base}/t/${x.tour_id}`);
     }
-    lines.push("", `Say hello or pass on each one: ${base}/dashboard/alerts`, "", "You get this because touring alerts are on for your space. You can pause them or mute an artist from the alerts page.");
+    lines.push("", `Say hello or pass on each one: ${base}/dashboard/alerts`, "", `You get this because touring alerts are on for your space. Pause them, change them or turn this email off here: ${base}/account/notifications`);
     const text = lines.join("\n");
     const res = await sendEmail(env, { kind: "digest", to: email, subject, text });
     if (!res.ok) {

@@ -182,7 +182,8 @@ test("the daily digest emails each venue owner once, with the right alerts", asy
   const mail = await logs(host.email);
   assert.equal(mail.length, 1, "one digest per owner");
   assert.equal(mail[0].mode, "demo", "demo mode logs instead of sending");
-  assert.match(mail[0].subject, /artists? (is|are) passing near your space/);
+  // One plain sentence naming the count and the spaces (plan 6.5). Other artists may pass near these towns too, so the count varies.
+  assert.match(mail[0].subject, new RegExp(`^\\d+ artists? (is|are) passing near Digest (One|Two) ${tag} and Digest (One|Two) ${tag}( this week)?$`));
   const body = mail[0].body;
   assert.match(body, /Digest Artist/);
   assert.match(body, /near Burlington, VT/);

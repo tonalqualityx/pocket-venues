@@ -38,6 +38,8 @@ export const NOTICES = {
   test_sent: "Test email sent. Check your own inbox.",
   test_logged: "The test email was tried and did not go through. The email log shows the result.",
   suspended_no_invite: "That member is suspended, so their inviting stays paused. Restore them first.",
+  notifications_saved: "Saved. Your email choices are updated.",
+  alerts_saved: "Saved. Touring alerts for that space are updated.",
 };
 
 const LOGO = raw(`<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect x="5" y="3" width="22" height="26" rx="11" class="bm-window"/><rect x="9" y="8" width="14" height="17" rx="7" class="bm-glow"/><path d="M16 8v17M9 16.5h14" class="bm-bars"/></svg>`);
@@ -69,14 +71,15 @@ function accountLinks(ctx, counts) {
   return links;
 }
 
-// The "Me" disclosure: Invites, Admin (admins only) and Sign out. A plain details element, so it works without JavaScript.
+// The "Me" disclosure: Invites, Notifications, Admin (admins only) and Sign out. A plain details element, so it works without JavaScript.
 function meMenu(ctx, cls) {
   const p = ctx.url.pathname;
-  const here = under(p, "/invites") || under(p, "/admin");
+  const here = under(p, "/invites") || under(p, "/admin") || under(p, "/account");
   return html`<details class="me-menu ${cls}" data-me>
     <summary class="me-summary"${here ? raw(' aria-current="page"') : ""}>${icon("user")}<span class="tab-label">Me</span></summary>
     <div class="me-panel">
       <a href="/invites"${curAttr(ctx, (q) => under(q, "/invites"))}>Invites</a>
+      <a href="/account/notifications"${curAttr(ctx, (q) => under(q, "/account/notifications"))}>Notifications</a>
       ${ctx.user.is_admin ? html`<a href="/admin"${curAttr(ctx, (q) => under(q, "/admin"))}>Admin</a>` : ""}
       <form class="inline" method="post" action="/signout">${csrfInput(ctx)}<button class="btn btn-link" type="submit">Sign out</button></form>
     </div>
@@ -90,7 +93,7 @@ function tabBar(ctx, counts) {
     html`<li><a class="tab" href="${href}"${current ? raw(' aria-current="page"') : ""}>${icon(ic)}<span class="tab-label">${label}</span>${badge}</a></li>`;
   const find = counts.ownsVenue && !counts.ownsArtist ? "/artists" : "/venues";
   const findHere = under(p, "/venues") || under(p, "/artists") || under(p, "/passing-through");
-  const meHere = under(p, "/invites") || under(p, "/admin");
+  const meHere = under(p, "/invites") || under(p, "/admin") || under(p, "/account");
   return html`<nav class="tabbar" aria-label="You"><ul class="tabbar-list">
     ${tab("/dashboard", "home", "Home", p === "/dashboard")}
     ${tab(find, "search", "Find", findHere)}

@@ -9,18 +9,7 @@ export async function sendEmail(env, { kind, to, subject, text, html, logBody = 
   const demo = !force && String(env.DEMO_MODE) === "true";
   let mode = demo ? "demo" : "sent";
   if (!demo) {
-    try {
-      await env.EMAIL.send({
-        to,
-        from: { email: env.FROM_EMAIL, name: env.FROM_NAME || "Pocket Venues" },
-        subject,
-        text,
-        html,
-      });
-    } catch (e) {
-      mode = "failed";
-      console.error("pocket-venues email failed:", e?.message);
-    }
+    if (!(await deliver(env, { to, subject, text, html }))) mode = "failed";
   } else {
     console.log(`[demo] would email ${kind} to ${to}: ${subject}`);
   }
@@ -28,7 +17,7 @@ export async function sendEmail(env, { kind, to, subject, text, html, logBody = 
   return { ok: mode !== "failed", mode };
 }
 
-/** Write one email_log row. Never throws. mode: demo | sent | failed | suppressed (an address we deliberately did not mail). */
+/** Write one email_log row. Never throws. mode: demo | sent | failed | suppressed (an address we deliberately did not mail) | capped (over the daily notice limit) | sending (claimed, not yet answered). */
 export async function logEmail(env, { kind, to, subject, body = null, mode }) {
   try {
     await env.DB.prepare(`INSERT INTO email_log (kind, to_email, subject, body, mode, created_at) VALUES (?,?,?,?,?,?)`)
@@ -36,5 +25,22 @@ export async function logEmail(env, { kind, to, subject, body = null, mode }) {
       .run();
   } catch (e) {
     console.error("email_log failed:", e?.message);
+  }
+}
+
+/** Hand one message to the send_email binding. Never throws: returns true when it was accepted. */
+export async function deliver(env, { to, subject, text, html }) {
+  try {
+    await env.EMAIL.send({
+      to,
+      from: { email: env.FROM_EMAIL, name: env.FROM_NAME || "Pocket Venues" },
+      subject,
+      text,
+      html,
+    });
+    return true;
+  } catch (e) {
+    console.error("pocket-venues email failed:", e?.message);
+    return false;
   }
 }

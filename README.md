@@ -39,10 +39,10 @@ or open `/join?code=demo-invite-open-door-0001` from the seed. With `DEMO_MODE=t
 
 ```
 wrangler.jsonc          Worker, ASSETS (run_worker_first), D1 DB, send_email EMAIL, cron 13:00 UTC, vars
-migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column), 0004_settings.sql (admin settings and their change log), 0005_last_seen.sql (users.last_seen_at for the admin members list), 0006_suspend.sql (member suspension columns and the admin_log table), 0007_reports_queue.sql (what was done on a resolved report, by whom and the note; indexes for the reports and email log pages), 0008_hello_seen.sql (hellos.seen_at and sender_seen_at for the inbox dots and the Hellos badge)
+migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column), 0004_settings.sql (admin settings and their change log), 0005_last_seen.sql (users.last_seen_at for the admin members list), 0006_suspend.sql (member suspension columns and the admin_log table), 0007_reports_queue.sql (what was done on a resolved report, by whom and the note; indexes for the reports and email log pages), 0008_hello_seen.sql (hellos.seen_at and sender_seen_at for the inbox dots and the Hellos badge), 0009_notifications.sql (users.email_hellos, email_accepts, email_digest, all on, and alerts_card_dismissed_at; an email_log index for the daily notice cap)
 src/index.js            router, fetch + scheduled handlers
 src/lib/                html (the one escaping helper), auth, gate (preview wall), body (streamed size limit), images (metadata stripping),
-                        cleanup, geo, validate, embeds, art, alerts, queries, email, dates, invites, turnstile, photos (R2), suspend, adminlog (email.js also takes `force` for the test send)
+                        cleanup, geo, validate, embeds, art, alerts, queries, email, notices (hello and accept emails, daily cap), dates, invites, turnstile, photos (R2), suspend, adminlog (email.js also takes `force` for the test send)
 src/routes/             one module per area; src/views/ layout, components, profile pages, editors
 public/                 css, js (progressive enhancement), self-hosted fonts (OFL.txt included)
 scripts/                dev-reset/start/stop, places-sql.py, demo-seed.mjs
@@ -66,7 +66,7 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 6. **Launch on a fresh database, never the preview one.** The preview D1 holds the demo seed, including the public demo invite code
    (`demo-invite-open-door-0001`) and its demo accounts. Create a new D1, apply the migrations there, and point `wrangler.jsonc` at it. Never run
    `demo-seed` or `scripts/remote-reset-demo.sh` against it. (As a backstop, invites from demo accounts are refused unless `DEMO_MODE` is `"true"`.)
-7. **Round 2 switches** (details below): apply migrations `0003_invites.sql`, `0004_settings.sql`, `0005_last_seen.sql`, `0006_suspend.sql`, `0007_reports_queue.sql` and `0008_hello_seen.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
+7. **Round 2 switches** (details below): apply migrations `0003_invites.sql`, `0004_settings.sql`, `0005_last_seen.sql`, `0006_suspend.sql`, `0007_reports_queue.sql`, `0008_hello_seen.sql` and `0009_notifications.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
 
 ### Round 2 config
 
@@ -183,3 +183,5 @@ https://citadel.becomeindelible.com/tasks/26f87dfc-ac93-4c5d-8965-cf12b94e48d6).
 | Phase 1 build cards (ten) and the phase 2 and 3 planning cards | `docs/full-app-plan.md` (card list in section 11) | the app, as each card says |
 | Email Mike the plan as a page | `docs/full-app-plan.md` | a page emailed to Mike |
 | Full app delivered on the private preview | `docs/full-app-plan.md` | the app |
+
+**Email notices and notification settings.** A hello emails its recipient and an accept emails the hello's sender (`src/lib/notices.js`): the two profile names and a link to the hello page, never the note, an address or contact details. Hello and accept emails together stop at 5 per member per day; the extra is logged as `capped`. `DEMO_MODE=true` logs them to `email_log` instead of sending, like every other email. `/account/notifications` (in the Me menu) has a switch for each email (hello, accepted, touring digest) and each venue's touring alert controls; the digest skips members who turned it off. The alerts page shows a dismissible "Get told when artists pass near you" card while a venue has alerts off. Migration `0009_notifications.sql` is additive (four columns on `users`, all on except the card's date, and one index); `scripts/dev-reset.sh` applies it. Tests: `tests/notifications.test.mjs`; the smoke checks the new page with axe at 1440 and 390.
