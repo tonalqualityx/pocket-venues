@@ -3,6 +3,7 @@ import { label, LINEUPS, SET_LENGTHS, ORIGINALS, ARTIST_PAY, PA, VENUE_TYPES, CA
 import { EMBED_LABEL, EMBED_HEIGHT } from "../lib/embeds.js";
 import { fmtRange, fmtMonthYear } from "../lib/dates.js";
 import { page, NOTICES } from "./layout.js";
+import { tabUrl } from "../lib/tabs.js";
 import { artistMedia, venueMedia, genreChips, icon, demoBadge, verifiedBadge, csrfInput } from "./components.js";
 
 const paragraphs = (text) => String(text || "").split(/\n{2,}|\n/).map((p) => p.trim()).filter(Boolean).map((p) => html`<p>${p}</p>`);
@@ -37,6 +38,10 @@ function helloButtons(ctx, type, slug, owner, editHref) {
 
 const reportLink = (type, id) => html`<a class="link-quiet" href="/report?type=${type}&amp;id=${id}">${icon("flag", "icon-inline")}Report this ${type === "tour" ? "tour" : "profile"}</a>`;
 
+/** An Edit link from a section of the owner's own profile to the editor tab that holds it. Only ever rendered for the owner. */
+const editLink = (kind, id, tab, what, text = "Edit") => html`<a class="edit-link" href="${tabUrl(kind, id, tab)}">${text}<span class="sr"> ${what}</span></a>`;
+const secHead = (heading, ...links) => (links.length ? html`<div class="sec-head">${heading}<span class="edit-links">${links}</span></div>` : heading);
+
 function ownerBanner(row, type, ctx) {
   const hidden = row.status !== "active" || row.admin_hidden;
   return html`<div class="owner-banner"><div class="wrap"><p>${hidden ? (row.admin_hidden ? "A moderator hid this profile. Only you can see it." : "This profile is hidden. Only you can see it.") : "This is your profile as others see it."} <a href="/dashboard/${type}s/${row.id}/edit">Edit</a></p></div></div>`;
@@ -66,9 +71,9 @@ export async function artistProfile(ctx, a, { stops, owner }) {
     </section>
     <div class="wrap profile-grid">
       <div class="profile-main">
-        <section aria-labelledby="about"><h2 class="h3" id="about">About</h2><div class="prose">${paragraphs(a.bio)}</div></section>
-        ${a.embeds.length ? html`<section aria-labelledby="listen"><h2 class="h3" id="listen">Listen</h2><div class="embeds">${a.embeds.map(embedBlock)}</div></section>` : ""}
-        <section aria-labelledby="details"><h2 class="h3" id="details">Good to know</h2>
+        <section aria-labelledby="about">${secHead(html`<h2 class="h3" id="about">About</h2>`, ...(owner ? [editLink("artist", a.id, "basics", "your name, photo and bio")] : []))}<div class="prose">${paragraphs(a.bio)}</div></section>
+        ${a.embeds.length || owner ? html`<section aria-labelledby="listen">${secHead(html`<h2 class="h3" id="listen">Listen</h2>`, ...(owner ? [editLink("artist", a.id, "music", "your tracks")] : []))}${a.embeds.length ? html`<div class="embeds">${a.embeds.map(embedBlock)}</div>` : html`<p class="muted">No tracks yet.</p>`}</section>` : ""}
+        <section aria-labelledby="details">${secHead(html`<h2 class="h3" id="details">Good to know</h2>`, ...(owner ? [editLink("artist", a.id, "music", "how you play", "Edit music"), editLink("artist", a.id, "shows", "what you hope for and need", "Edit shows")] : []))}
           <dl class="facts">
             <div><dt>${icon("people")}Plays as</dt><dd>${label(LINEUPS, a.lineup)}</dd></div>
             <div><dt>${icon("clock")}Set length</dt><dd>${label(SET_LENGTHS, a.set_length)}</dd></div>
@@ -88,12 +93,12 @@ export async function artistProfile(ctx, a, { stops, owner }) {
             : html`<p class="muted">No dates posted right now.</p>`}
         </section>
         <section class="rail-card" aria-labelledby="hi-h">
-          <h2 class="h4" id="hi-h">${icon("lock")}Contact stays private</h2>
+          ${secHead(html`<h2 class="h4" id="hi-h">${icon("lock")}Contact stays private</h2>`, ...(owner ? [editLink("artist", a.id, "contact", "how people reach you")] : []))}
           <p>Send a short hello. If ${a.name} says yes, you both see each other's contact details. Not before.</p>
           ${helloButtons(ctx, "a", a.slug, owner, `/dashboard/artists/${a.id}/edit`)}
         </section>
-        ${a.website || a.social
-          ? html`<section class="rail-card" aria-labelledby="ln-h"><h2 class="h4" id="ln-h">Links</h2><ul class="linklist">${a.website ? html`<li>${extLink(a.website)}</li>` : ""}${a.social ? html`<li>${extLink(a.social)}</li>` : ""}</ul></section>`
+        ${a.website || a.social || owner
+          ? html`<section class="rail-card" aria-labelledby="ln-h">${secHead(html`<h2 class="h4" id="ln-h">Links</h2>`, ...(owner ? [editLink("artist", a.id, "music", "your links")] : []))}${a.website || a.social ? html`<ul class="linklist">${a.website ? html`<li>${extLink(a.website)}</li>` : ""}${a.social ? html`<li>${extLink(a.social)}</li>` : ""}</ul>` : html`<p class="muted">No links yet.</p>`}</section>`
           : ""}
         <p class="rail-meta">${verifiedBadge()} <span class="muted">Member since ${fmtMonthYear(a.member_since)}</span></p>
         <p class="rail-meta">${reportLink("artist", a.id)}</p>
@@ -134,6 +139,7 @@ export async function venueProfile(ctx, v, { owner }) {
       <div class="profile-main">
         <section aria-labelledby="facts-h">
           <h2 class="sr" id="facts-h">Quick facts</h2>
+          ${owner ? html`<p class="edit-links">${editLink("venue", v.id, "space", "the room and sound", "Edit the space")}${editLink("venue", v.id, "shows", "pay and ages", "Edit shows")}</p>` : ""}
           <dl class="facts facts-venue">
             <div><dt>${icon("people")}Room for</dt><dd>${label(CAPACITY, v.capacity)} people</dd></div>
             <div><dt>${icon("speaker")}Sound</dt><dd>${label(SOUND, v.sound)}</dd></div>
@@ -141,21 +147,22 @@ export async function venueProfile(ctx, v, { owner }) {
             <div><dt>${icon("home")}Ages</dt><dd>${v.all_ages ? "All ages welcome" : "Adults only"}</dd></div>
           </dl>
         </section>
-        <section aria-labelledby="about"><h2 class="h3" id="about">About our space</h2><div class="prose">${paragraphs(v.description)}</div></section>
-        ${v.formats.length ? html`<section aria-labelledby="fm"><h2 class="h3" id="fm">What we host</h2><ul class="chips">${v.formats.map((k) => html`<li class="chip chip-venue">${label(FORMATS, k)}</li>`)}</ul></section>` : ""}
-        ${offers.length ? html`<section aria-labelledby="of"><h2 class="h3" id="of">What we offer</h2><ul class="offers">${offers.map((o) => html`<li>${icon(offerIcon[o.k] || "check")}<span>${o.text}</span></li>`)}</ul></section>` : ""}
-        ${v.access_note ? html`<section aria-labelledby="ac"><h2 class="h3" id="ac">Access</h2><p class="with-icon">${icon("access")}<span>${v.access_note}</span></p></section>` : ""}
+        <section aria-labelledby="about">${secHead(html`<h2 class="h3" id="about">About our space</h2>`, ...(owner ? [editLink("venue", v.id, "basics", "your name, photo and description")] : []))}<div class="prose">${paragraphs(v.description)}</div></section>
+        ${v.formats.length || owner ? html`<section aria-labelledby="fm">${secHead(html`<h2 class="h3" id="fm">What we host</h2>`, ...(owner ? [editLink("venue", v.id, "shows", "what you host")] : []))}${v.formats.length ? html`<ul class="chips">${v.formats.map((k) => html`<li class="chip chip-venue">${label(FORMATS, k)}</li>`)}</ul>` : html`<p class="muted">Nothing picked yet.</p>`}</section>` : ""}
+        ${offers.length || owner ? html`<section aria-labelledby="of">${secHead(html`<h2 class="h3" id="of">What we offer</h2>`, ...(owner ? [editLink("venue", v.id, "space", "what you offer")] : []))}${offers.length ? html`<ul class="offers">${offers.map((o) => html`<li>${icon(offerIcon[o.k] || "check")}<span>${o.text}</span></li>`)}</ul>` : html`<p class="muted">Nothing picked yet.</p>`}</section>` : ""}
+        ${v.access_note || owner ? html`<section aria-labelledby="ac">${secHead(html`<h2 class="h3" id="ac">Access</h2>`, ...(owner ? [editLink("venue", v.id, "space", "the access note")] : []))}${v.access_note ? html`<p class="with-icon">${icon("access")}<span>${v.access_note}</span></p>` : html`<p class="muted">No access note yet.</p>`}</section>` : ""}
         <section class="privacy-note" aria-labelledby="pv-h">
-          <h2 class="h4" id="pv-h">${icon("lock")}Where is it?</h2>
+          ${secHead(html`<h2 class="h4" id="pv-h">${icon("lock")}Where is it?</h2>`, ...(owner ? [editLink("venue", v.id, "space", "your private address")] : []))}
           <p>We show the town only: ${v.place_name}, ${v.place_state}. Exact address is shared only after you both agree.</p>
         </section>
       </div>
       <aside class="profile-rail" aria-label="Contact ${v.name}">
         <section class="rail-card" aria-labelledby="hi-h">
-          <h2 class="h4" id="hi-h">${icon("mail")}Say hello</h2>
+          ${secHead(html`<h2 class="h4" id="hi-h">${icon("mail")}Say hello</h2>`, ...(owner ? [editLink("venue", v.id, "contact", "how people reach you")] : []))}
           <p>Send a short note. If ${host} says yes, you both see each other's contact details. Read our <a href="/safety">safety guide</a> first if this is your first time.</p>
           ${helloButtons(ctx, "v", v.slug, owner, `/dashboard/venues/${v.id}/edit`)}
         </section>
+        ${owner ? html`<section class="rail-card" aria-labelledby="ta-h">${secHead(html`<h2 class="h4" id="ta-h">${icon("bell")}Touring alerts</h2>`, editLink("venue", v.id, "alerts", "touring alerts"))}<p class="muted">${v.alerts_on ? "On. You hear when an artist passes through near you." : "Off right now."}</p></section>` : ""}
         <p class="rail-meta">${reportLink("venue", v.id)}</p>
       </aside>
     </div>`;

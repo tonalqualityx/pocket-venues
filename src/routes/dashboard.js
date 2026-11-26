@@ -11,13 +11,14 @@ import { artistArt } from "../lib/art.js";
 import { inviteOnly, invitesLeft } from "../lib/invites.js";
 import { mutation, requireUser, idParam } from "./util.js";
 import { dashboardWaiting } from "./hellos.js";
+import { tabUrl } from "../lib/tabs.js";
 
 function artistChecklist(a, tours) {
   return [
     { done: !!a.image_id, text: "Add a photo", href: `/dashboard/artists/${a.id}/edit#photo` },
     { done: wordCount(a.bio) >= 40, text: "Write a bio of at least 40 words", href: `/dashboard/artists/${a.id}/edit` },
-    { done: a.embeds.length > 0, text: "Add a song to listen to", href: `/dashboard/artists/${a.id}/edit` },
-    { done: !!(a.website || a.social), text: "Add a website or social link", href: `/dashboard/artists/${a.id}/edit` },
+    { done: a.embeds.length > 0, text: "Add a song to listen to", href: tabUrl("artist", a.id, "music") },
+    { done: !!(a.website || a.social), text: "Add a website or social link", href: tabUrl("artist", a.id, "music") },
     { done: tours.length > 0, text: "Post a passing through tour", href: `/dashboard/tours/new?artist=${a.id}` },
   ];
 }
@@ -25,9 +26,9 @@ function venueChecklist(v) {
   return [
     { done: !!v.image_id, text: "Add a photo", href: `/dashboard/venues/${v.id}/edit#photo` },
     { done: wordCount(v.description) >= 40, text: "Describe your space in at least 40 words", href: `/dashboard/venues/${v.id}/edit` },
-    { done: !!v.access_note, text: "Add an access note", href: `/dashboard/venues/${v.id}/edit` },
-    { done: v.offers.length > 0, text: "Tell artists what you offer", href: `/dashboard/venues/${v.id}/edit` },
-    { done: !!v.alerts_on, text: "Turn on touring alerts", href: `/dashboard/venues/${v.id}/edit` },
+    { done: !!v.access_note, text: "Add an access note", href: tabUrl("venue", v.id, "space") },
+    { done: v.offers.length > 0, text: "Tell artists what you offer", href: tabUrl("venue", v.id, "space") },
+    { done: !!v.alerts_on, text: "Turn on touring alerts", href: tabUrl("venue", v.id, "alerts") },
   ];
 }
 
@@ -82,7 +83,7 @@ export async function dashboardPage(ctx) {
             ? html`<p>${v.alerts_paused ? html`<span class="badge badge-muted">Paused</span>` : html`<span class="badge badge-live">On</span>`} Artists passing within <strong>${v.alert_radius} miles</strong>${v.alert_genres.length ? html` who play ${v.alert_genres.slice(0, 4).join(", ")}${v.alert_genres.length > 4 ? " and more" : ""}` : ""}.</p>
               <p><a class="btn btn-primary btn-pine" href="/dashboard/alerts?venue=${v.id}">See alerts</a>
               <form class="inline" method="post" action="/dashboard/venues/${v.id}/pause">${csrfInput(ctx)}<input type="hidden" name="paused" value="${v.alerts_paused ? "0" : "1"}"><button class="btn btn-ghost" type="submit">${v.alerts_paused ? "Resume alerts" : "Pause alerts"}</button></form></p>`
-            : html`<p class="muted">Get a heads up when an artist is passing near you. You choose how close and which genres.</p><p><a class="btn btn-primary btn-pine" href="/dashboard/venues/${v.id}/edit#alerts">Turn on alerts</a></p>`}
+            : html`<p class="muted">Get a heads up when an artist is passing near you. You choose how close and which genres.</p><p><a class="btn btn-primary btn-pine" href="${tabUrl("venue", v.id, "alerts")}">Turn on alerts</a></p>`}
         </section>
       </div></article>`;
   }
@@ -120,8 +121,8 @@ export async function dashboardPage(ctx) {
     if (!hasTrack) {
       const art = artists[0];
       const ven = venues[0];
-      const trackLink = art ? html`<a href="/dashboard/artists/${art.id}/edit">${ven ? "Add a track" : "Add a track to listen to"}</a>` : "";
-      const alertsLink = ven ? html`<a href="/dashboard/venues/${ven.id}/edit#alerts">${art ? "turn on touring alerts" : "Turn on touring alerts"}</a>` : "";
+      const trackLink = art ? html`<a href="${tabUrl("artist", art.id, "music")}">${ven ? "Add a track" : "Add a track to listen to"}</a>` : "";
+      const alertsLink = ven ? html`<a href="${tabUrl("venue", ven.id, "alerts")}">${art ? "turn on touring alerts" : "Turn on touring alerts"}</a>` : "";
       steps.push(html`<li>${icon("plus")}<span>${trackLink}${art && ven ? " or " : ""}${alertsLink}</span></li>`);
     }
     if (invOn && ctx.user.can_invite !== 0 && (left === null || left > 0)) {

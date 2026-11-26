@@ -650,6 +650,34 @@ html.sheet-lock { overflow: hidden; }
 .preview-box { background: var(--sand); border-radius: 16px; padding: 16px; }
 .preview-label { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); margin-bottom: 10px; }
 .preview-card { max-width: 300px; }
+.editor-main { min-width: 0; }
+/* tabs: one row that scrolls sideways on a phone; each tab is a link to its own page */
+.editor-tabs { margin: 0 calc(var(--gutter) * -1) 20px; padding: 0 var(--gutter); overflow-x: auto; border-bottom: 1.5px solid var(--line); }
+@media (min-width: 1000px) { .editor-tabs { margin-inline: 0; padding-inline: 0; } }
+.editor-tabs ul { display: flex; gap: 4px; min-width: max-content; }
+.editor-tab { position: relative; display: inline-flex; align-items: center; min-height: 48px; padding: 8px 16px; font-weight: 600; color: var(--ink-2); text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1.5px; white-space: nowrap; }
+a.editor-tab:hover { color: var(--ink); background: var(--sand); border-radius: 10px 10px 0 0; }
+.editor-tab.is-current { color: var(--ink); border-bottom-color: var(--clay); }
+.editor-tab.is-locked { color: var(--ink-2); font-weight: 500; font-style: italic; cursor: not-allowed; }
+.public-link { font-size: 14px; color: var(--ink-2); margin: -4px 0 16px; overflow-wrap: anywhere; }
+.public-url { font-weight: 600; color: var(--ink); }
+h1 + .public-link { margin: 4px 0 8px; }
+.save-note { margin-top: 12px; }
+.photo-edit-frame { position: relative; width: 200px; max-width: 100%; margin: 8px 0 12px; }
+.photo-edit-frame .art { width: 100%; }
+.photo-edit-frame .art-photo-v { aspect-ratio: 4 / 3; }
+.edit-pill { position: absolute; right: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 16px; border-radius: 999px; background: var(--ink); color: #fff; font-weight: 600; font-size: 14px; cursor: pointer; box-shadow: 0 2px 8px rgba(42,33,27,.3); }
+.edit-pill:hover { background: #000; }
+.edit-pill .icon { width: 18px; height: 18px; }
+.photo-edit-frame input:focus-visible ~ .edit-pill { outline: 3px solid var(--pine); outline-offset: 2px; }
+.preview-toggle[hidden] { display: none; }
+/* the live card: beside the form on desktop; behind the Preview button on a phone (with JavaScript), always shown without it */
+@media (max-width: 999px) {
+  .ed-js .editor-side { display: none; }
+  .ed-js .editor-side.is-open { display: grid; }
+  .preview-toggle[aria-expanded="true"] { background: var(--sand); }
+}
+@media (min-width: 1000px) { .preview-toggle { display: none !important; } }
 .tips { border: 1px dashed var(--control); border-radius: 16px; padding: 16px 20px; }
 .tips ul { list-style: disc; padding-left: 20px; }
 .stop-row { border: 1.5px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; background: var(--paper); }
@@ -838,3 +866,9 @@ button.tour-step:hover { background: var(--sand); }
 .stop-chip-actions { flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .stop-chip-name .input { min-height: 44px; }
 @media (min-width: 560px) { .stop-chip-actions { grid-template-columns: repeat(4, auto); justify-content: start; } }
+
+/* owner's own profile: Edit links beside each section's heading */
+.sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.edit-links { display: inline-flex; gap: 14px; flex-wrap: wrap; }
+.edit-link { font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; min-height: 44px; }
+.facts-venue + .edit-links, p.edit-links { margin-bottom: 4px; }

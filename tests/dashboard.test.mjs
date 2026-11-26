@@ -176,7 +176,7 @@ test("a venue with alerts off gets the alerts step; turning them on removes it",
   sql(`UPDATE venues SET alerts_on = 0 WHERE id = ${v.id}`);
   const card = (t) => t.match(/<section class="welcome-card"[\s\S]*?<\/section>/)?.[0] || "";
   let w = card((await c.get("/dashboard")).text);
-  assert.match(w, new RegExp(`href="/dashboard/venues/${v.id}/edit#alerts">Turn on touring alerts`));
+  assert.match(w, new RegExp(`href="/dashboard/venues/${v.id}/edit\\?tab=alerts">Turn on touring alerts`));
   sql(`UPDATE venues SET alerts_on = 1 WHERE id = ${v.id}`);
   w = card((await c.get("/dashboard")).text);
   assert.ok(!w.includes("Turn on touring alerts"));
@@ -189,8 +189,8 @@ test("artist and venue owner: one photo on any profile clears the photo step; th
   sql(`UPDATE venues SET alerts_on = 0 WHERE id = ${v.id}`);
   const card = (t) => t.match(/<section class="welcome-card"[\s\S]*?<\/section>/)?.[0] || "";
   let w = card((await c.get("/dashboard")).text);
-  assert.match(w, new RegExp(`href="/dashboard/artists/${a.id}/edit">Add a track</a>`));
-  assert.match(w, new RegExp(`href="/dashboard/venues/${v.id}/edit#alerts">turn on touring alerts</a>`));
+  assert.match(w, new RegExp(`href="/dashboard/artists/${a.id}/edit\\?tab=music">Add a track</a>`));
+  assert.match(w, new RegExp(`href="/dashboard/venues/${v.id}/edit\\?tab=alerts">turn on touring alerts</a>`));
   assert.match(stripTags(w), /Add a track or turn on touring alerts/);
   assert.match(stripTags(w), /Add a photo/);
   // a photo on the artist only: the photo step is done even though the venue has none

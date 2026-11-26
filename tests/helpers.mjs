@@ -220,7 +220,7 @@ export async function createArtist(c, over = {}) {
   const form = artistForm(over);
   const r = await c.post("/dashboard/artists/new", form);
   if (r.status !== 303) throw new Error("create artist failed " + r.status + " " + stripTags(r.text).slice(0, 300));
-  const id = idFromLocation(r.location, /profile=a:(\d+)/);
+  const id = idFromLocation(r.location, /\/dashboard\/artists\/(\d+)\/edit/);
   const page = await c.get(`/dashboard/artists/${id}/edit`);
   return { id, form, name: form.name, slug: await slugFor(c, "artists", id) };
 }
@@ -228,7 +228,7 @@ export async function createVenue(c, over = {}) {
   const form = venueForm(over);
   const r = await c.post("/dashboard/venues/new", form);
   if (r.status !== 303) throw new Error("create venue failed " + r.status + " " + stripTags(r.text).slice(0, 300));
-  const id = idFromLocation(r.location, /profile=v:(\d+)/);
+  const id = idFromLocation(r.location, /\/dashboard\/venues\/(\d+)\/edit/);
   return { id, form, name: form.name, slug: await slugFor(c, "venues", id) };
 }
 async function slugFor(c, kind, id) {

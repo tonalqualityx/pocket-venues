@@ -9,6 +9,7 @@ import { artistBySlug, venueBySlug, ownedArtist, ownedVenue, upcomingStopsForArt
 import { notFound } from "../views/layout.js";
 import { artistProfile, venueProfile, tourPage } from "../views/profile.js";
 import { artistEditor, venueEditor, artistValuesFromRow, venueValuesFromRow, artistDefaults, venueDefaults } from "../views/forms.js";
+import { ARTIST_TABS, VENUE_TABS, hasTab, tabUrl } from "../lib/tabs.js";
 import { mutation, requireUser, saveImage, deleteImage, uniqueSlug, idParam, halt } from "./util.js";
 
 export const PROFILE_CAP = 5; // artist profiles and venue profiles, each, per user
@@ -51,35 +52,146 @@ export async function tourViewPage(ctx) {
   return tourPage(ctx, { tour, artist, stops, owner });
 }
 
-// ---------- artist editor ----------
-async function readArtist(ctx, form) {
+// ---------- the editors: one tab at a time ----------
+// Each tab has one reader. It validates only its own fields and returns only its own columns, so saving a tab can never touch
+// another tab's data. Column names are fixed in this file (never from a request), so building the UPDATE from them is safe.
+
+const ARTIST_READ = {
+  async basics(ctx, f) {
+    const name = f.text("name", { label: "your name", min: 2, max: 80, required: true });
+    const placeText = f.text("place", { label: "a home town", required: true, max: 100 });
+    const place = placeText ? await resolvePlace(ctx.env, placeText) : null;
+    if (placeText && !place) f.fail("place", "We could not find that town. Type it and pick from the list, like Burlington, VT.");
+    const genres = f.multi("genres", GENRE_SET, { min: 1, max: 5, label: "genre" });
+    const bio = f.words("bio", { label: "your bio", max: 200, required: true });
+    const accent = f.choice("accent", ACCENTS, "clay");
+    const status = f.choice("status", { active: 1, hidden: 1 }, "active");
+    return { name, ...(place ? { place_id: place.id } : {}), genres: JSON.stringify(genres), bio, accent, status };
+  },
+  async music(ctx, f) {
+    const lineup = f.choice("lineup", LINEUPS, "solo");
+    const set_length = f.choice("set_length", SET_LENGTHS, "60");
+    const originals = f.choice("originals", ORIGINALS, "originals");
+    const embeds = f.embeds();
+    const website = f.url("website", { label: "Your website" });
+    const social = f.url("social", { label: "Your social link" });
+    return { lineup, set_length, originals, embeds: JSON.stringify(embeds), website, social };
+  },
+  async shows(ctx, f) {
+    const payment = f.choice("payment", ARTIST_PAY, "tips");
+    let payment_min = f.int("payment_min", { min: 0, max: 5000, label: "the guarantee" });
+    if (payment !== "guarantee") payment_min = null;
+    const travel_radius = Number(f.choice("travel_radius", TRAVEL, "50"));
+    const needs_pa = f.choice("needs_pa", PA, "own");
+    return { payment, payment_min, travel_radius, needs_pa, needs_power: f.bool("needs_power"), needs_stay: f.bool("needs_stay"), all_ages: f.bool("all_ages") };
+  },
+  async contact(ctx, f) {
+    const c = f.contact();
+    return { contact_method: c.method, contact_value: c.value };
+  },
+};
+
+const VENUE_READ = {
+  async basics(ctx, f) {
+    const name = f.text("name", { label: "the name of your space", min: 2, max: 80, required: true });
+    const placeText = f.text("place", { label: "a town", required: true, max: 100 });
+    const place = placeText ? await resolvePlace(ctx.env, placeText) : null;
+    if (placeText && !place) f.fail("place", "We could not find that town. Type it and pick from the list, like Burlington, VT.");
+    const description = f.words("description", { label: "your description", max: 200, required: true });
+    const status = f.choice("status", { active: 1, hidden: 1 }, "active");
+    return { name, ...(place ? { place_id: place.id } : {}), description, status };
+  },
+  async space(ctx, f) {
+    const type = f.choice("type", VENUE_TYPES, "living_room");
+    const capacity = f.choice("capacity", CAPACITY, "10-20");
+    const sound = f.choice("sound", SOUND, "acoustic");
+    const offers = f.multi("offers", OFFERS);
+    const access_note = f.text("access_note", { label: "the access note", max: 200 });
+    const private_address = f.text("private_address", { label: "the address", max: 200 });
+    return { type, capacity, sound, offers: JSON.stringify(offers), access_note, private_address };
+  },
+  async shows(ctx, f) {
+    const genres = f.multi("genres", GENRE_SET, { max: 8, label: "genre" });
+    const formats = f.multi("formats", FORMATS);
+    const payment = f.choice("payment", VENUE_PAY, "tips");
+    return { genres: JSON.stringify(genres), formats: JSON.stringify(formats), payment, all_ages: f.bool("all_ages") };
+  },
+  async contact(ctx, f) {
+    const c = f.contact();
+    return { contact_method: c.method, contact_value: c.value };
+  },
+  async alerts(ctx, f) {
+    const alerts_on = f.bool("alerts_on");
+    const alert_radius = Number(f.choice("alert_radius", Object.fromEntries(ALERT_RADII.map((r) => [r, 1])), "50"));
+    const alert_genres = f.multi("alert_genres", GENRE_SET, { max: 24 });
+    return { alerts_on, alert_radius, alert_genres: JSON.stringify(alert_genres), alerts_paused: f.bool("alerts_paused") };
+  },
+};
+
+// A form that comes without a tab name (an old client, or a new profile) carries whichever tabs have one of these fields.
+const ARTIST_MARK = {
+  basics: ["name", "place", "bio"],
+  music: ["lineup", "set_length", "originals", "embed1", "embed2", "embed3", "website", "social"],
+  shows: ["payment", "travel_radius", "needs_pa"],
+  contact: ["contact_method", "contact_value"],
+};
+const VENUE_MARK = {
+  basics: ["name", "place", "description"],
+  space: ["type", "capacity", "sound", "access_note", "private_address"],
+  shows: ["payment", "formats"],
+  contact: ["contact_method", "contact_value"],
+  alerts: ["alert_radius", "alerts_on"],
+};
+
+const presentTabs = (form, marks) => Object.keys(marks).filter((t) => marks[t].some((k) => form.get(k) !== null));
+
+/** Read the named tabs from a form. Returns the Fields (errors and values), the columns, and the first tab with an error. */
+async function readTabs(ctx, form, readers, tabs) {
   const f = new Fields(form);
-  const name = f.text("name", { label: "your name", min: 2, max: 80, required: true });
-  const placeText = f.text("place", { label: "a home town", required: true, max: 100 });
-  const place = placeText ? await resolvePlace(ctx.env, placeText) : null;
-  if (placeText && !place) f.fail("place", "We could not find that town. Type it and pick from the list, like Burlington, VT.");
-  const genres = f.multi("genres", GENRE_SET, { min: 1, max: 5, label: "genre" });
-  const bio = f.words("bio", { label: "your bio", max: 200, required: true });
-  const lineup = f.choice("lineup", LINEUPS, "solo");
-  const set_length = f.choice("set_length", SET_LENGTHS, "60");
-  const originals = f.choice("originals", ORIGINALS, "originals");
-  const payment = f.choice("payment", ARTIST_PAY, "tips");
-  let payment_min = f.int("payment_min", { min: 0, max: 5000, label: "the guarantee" });
-  if (payment !== "guarantee") payment_min = null;
-  const travel_radius = Number(f.choice("travel_radius", TRAVEL, "50"));
-  const needs_pa = f.choice("needs_pa", PA, "own");
-  const needs_power = f.bool("needs_power");
-  const needs_stay = f.bool("needs_stay");
-  const all_ages = f.bool("all_ages");
-  const embeds = f.embeds();
-  const website = f.url("website", { label: "Your website" });
-  const social = f.url("social", { label: "Your social link" });
-  const contact = f.contact();
-  const accent = f.choice("accent", ACCENTS, "clay");
-  const status = f.choice("status", { active: 1, hidden: 1 }, "active");
-  return { f, place, row: { name, genres: JSON.stringify(genres), bio, lineup, set_length, originals, payment, payment_min, travel_radius, needs_pa, needs_power, needs_stay, all_ages, embeds: JSON.stringify(embeds), website, social, contact_method: contact.method, contact_value: contact.value, accent, status } };
+  const cols = {};
+  let failTab = null;
+  for (const t of tabs) {
+    Object.assign(cols, await readers[t](ctx, f));
+    if (!f.ok && !failTab) failTab = t;
+  }
+  return { f, cols, failTab };
 }
 
+/** The columns a tab gets on a brand-new profile when its form was not part of the request. */
+async function defaultCols(ctx, readers, tab, defaults) {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(defaults)) {
+    if (Array.isArray(v)) v.forEach((x) => fd.append(k, x));
+    else if (v !== "" && v != null) fd.append(k, v);
+  }
+  fd.set("contact_value", ctx.user.email); // the account address, until they pick another on the Contact tab
+  return readers[tab](ctx, new Fields(fd));
+}
+
+async function updateCols(ctx, table, id, cols) {
+  const keys = Object.keys(cols);
+  await ctx.env.DB.prepare(`UPDATE ${table} SET ${keys.map((k) => `${k}=?`).join(", ")}, updated_at=? WHERE id = ? AND user_id = ?`)
+    .bind(...keys.map((k) => cols[k]), nowIso(), id, ctx.user.id).run();
+}
+
+/** Insert a profile from its columns. One statement checks the cap and inserts, so parallel requests cannot slip past it. */
+async function insertProfile(ctx, table, slug, cols) {
+  const keys = ["user_id", "slug", ...Object.keys(cols), "created_at", "updated_at"];
+  const now = nowIso();
+  return ctx.env.DB.prepare(`INSERT INTO ${table} (${keys.join(", ")}) SELECT ${keys.map(() => "?").join(",")} WHERE (SELECT COUNT(*) FROM ${table} WHERE user_id = ?) < ?`)
+    .bind(ctx.user.id, slug, ...Object.values(cols), now, now, ctx.user.id, PROFILE_CAP).run();
+}
+
+/** The photo part of the Basics tab. Returns {error}, or {imageId, oldImage} when the photo changes, or {}. */
+async function readPhoto(ctx, form, row) {
+  const img = await saveImage(ctx.env, ctx.user.id, form.get("photo"));
+  if (img.error) return { error: img.error };
+  if (img.imageId) return { imageId: img.imageId, oldImage: row?.image_id || null };
+  if (row && form.get("remove_photo")) return { imageId: null, oldImage: row.image_id };
+  return {};
+}
+
+// ---------- artist editor ----------
 export async function artistNewPage(ctx) {
   requireUser(ctx);
   const then = ctx.url.searchParams.get("then") === "venue" ? "venue" : "";
@@ -88,32 +200,27 @@ export async function artistNewPage(ctx) {
 
 export async function artistCreate(ctx) {
   const form = await mutation(ctx);
-  const { f, place, row } = await readArtist(ctx, form);
   const then = form.get("then") === "venue" ? "venue" : "";
+  // A new profile saves Basics first. Any other tab's fields that arrive with it (an old client) are kept; the rest take their defaults.
+  const sent = new Set(["basics", ...presentTabs(form, ARTIST_MARK)]);
+  const { f, cols } = await readTabs(ctx, form, ARTIST_READ, Object.keys(ARTIST_TABS).filter((t) => sent.has(t)));
+  for (const t of Object.keys(ARTIST_TABS)) if (!sent.has(t)) Object.assign(cols, await defaultCols(ctx, ARTIST_READ, t, artistDefaults()));
   let imageId = null;
   if (f.ok && (await atCap(ctx.env, "artists", ctx.user.id))) f.fail("limit", capMessage("artist"));
   if (f.ok) {
-    const img = await saveImage(ctx.env, ctx.user.id, form.get("photo"));
-    if (img.error) f.fail("photo", img.error);
-    else imageId = img.imageId || null;
+    const ph = await readPhoto(ctx, form, null);
+    if (ph.error) f.fail("photo", ph.error);
+    else imageId = ph.imageId || null;
   }
   if (!f.ok) return artistEditor(ctx, { row: null, values: f.values, errors: f.errors, then });
-  const slug = await uniqueSlug(ctx.env, "artists", row.name);
-  const now = nowIso();
-  // One statement checks the cap and inserts, so parallel requests cannot slip past it.
-  const res = await ctx.env.DB.prepare(
-    `INSERT INTO artists (user_id, slug, name, image_id, genres, bio, place_id, travel_radius, lineup, set_length, originals, payment, payment_min, embeds, website, social,
-       contact_method, contact_value, accent, needs_power, needs_pa, needs_stay, all_ages, status, created_at, updated_at)
-     SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
-     WHERE (SELECT COUNT(*) FROM artists WHERE user_id = ?) < ?`
-  ).bind(ctx.user.id, slug, row.name, imageId, row.genres, row.bio, place.id, row.travel_radius, row.lineup, row.set_length, row.originals, row.payment, row.payment_min, row.embeds, row.website, row.social,
-    row.contact_method, row.contact_value, row.accent, row.needs_power, row.needs_pa, row.needs_stay, row.all_ages, row.status, now, now, ctx.user.id, PROFILE_CAP).run();
+  const slug = await uniqueSlug(ctx.env, "artists", cols.name);
+  const res = await insertProfile(ctx, "artists", slug, { ...cols, image_id: imageId });
   if (!res.meta.changes) {
     await deleteImage(ctx.env, imageId);
     return artistEditor(ctx, { row: null, values: f.values, errors: { limit: capMessage("artist") }, then });
   }
   if (then === "venue") return redirect("/dashboard/venues/new?notice=created");
-  return redirect(`/dashboard?profile=a:${res.meta.last_row_id}&notice=created`);
+  return redirect(`${tabUrl("artist", res.meta.last_row_id, "music")}&notice=created`);
 }
 
 export async function artistEditPage(ctx) {
@@ -121,32 +228,36 @@ export async function artistEditPage(ctx) {
   const id = idParam(ctx.params.id);
   const a = id && (await ownedArtist(ctx.env, id, ctx.user.id));
   if (!a) return notFound(ctx);
-  return artistEditor(ctx, { row: a, values: artistValuesFromRow(a) });
+  const tab = ctx.url.searchParams.get("tab") || "basics";
+  if (!hasTab("artist", tab)) return notFound(ctx);
+  return artistEditor(ctx, { row: a, values: artistValuesFromRow(a), tab });
 }
 
-export async function artistUpdate(ctx) {
+export const artistSaveTab = (ctx) => saveArtist(ctx, ctx.params.tab);
+export const artistUpdate = (ctx) => saveArtist(ctx, null);
+
+/** Save one tab (tab given), or, for the old single form, every tab the request carries (tab null). Never touches a tab it did not read. */
+async function saveArtist(ctx, tab) {
   const form = await mutation(ctx);
+  if (tab !== null && !hasTab("artist", tab)) return notFound(ctx);
   const id = idParam(ctx.params.id);
   const a = id && (await ownedArtist(ctx.env, id, ctx.user.id));
   if (!a) return notFound(ctx);
-  const { f, place, row } = await readArtist(ctx, form);
-  let imageId = a.image_id;
+  const tabs = tab ? [tab] : presentTabs(form, ARTIST_MARK);
+  if (!tabs.length) return redirect(tabUrl("artist", a.id));
+  const { f, cols, failTab } = await readTabs(ctx, form, ARTIST_READ, tabs);
   let oldImage = null;
-  if (f.ok) {
-    const img = await saveImage(ctx.env, ctx.user.id, form.get("photo"));
-    if (img.error) f.fail("photo", img.error);
-    else if (img.imageId) (oldImage = a.image_id), (imageId = img.imageId);
-    else if (form.get("remove_photo")) (oldImage = a.image_id), (imageId = null);
+  if (f.ok && tabs.includes("basics")) {
+    const ph = await readPhoto(ctx, form, a);
+    if (ph.error) f.fail("photo", ph.error);
+    else if ("imageId" in ph) (cols.image_id = ph.imageId), (oldImage = ph.oldImage);
   }
-  if (!f.ok) return artistEditor(ctx, { row: a, values: f.values, errors: f.errors });
-  await ctx.env.DB.prepare(
-    `UPDATE artists SET name=?, image_id=?, genres=?, bio=?, place_id=?, travel_radius=?, lineup=?, set_length=?, originals=?, payment=?, payment_min=?, embeds=?, website=?, social=?,
-       contact_method=?, contact_value=?, accent=?, needs_power=?, needs_pa=?, needs_stay=?, all_ages=?, status=?, updated_at=? WHERE id = ? AND user_id = ?`
-  ).bind(row.name, imageId, row.genres, row.bio, place.id, row.travel_radius, row.lineup, row.set_length, row.originals, row.payment, row.payment_min, row.embeds, row.website, row.social,
-    row.contact_method, row.contact_value, row.accent, row.needs_power, row.needs_pa, row.needs_stay, row.all_ages, row.status, nowIso(), a.id, ctx.user.id).run();
+  if (!f.ok) return artistEditor(ctx, { row: a, values: { ...artistValuesFromRow(a), ...f.values }, errors: f.errors, tab: failTab || (f.errors.photo ? "basics" : tabs[0]) });
+  await updateCols(ctx, "artists", a.id, cols);
   if (oldImage) await deleteImage(ctx.env, oldImage);
   await computeAlerts(ctx.env, { artistId: a.id });
-  return redirect(`/dashboard?profile=a:${a.id}&notice=saved`);
+  if (tab === null) return redirect(`/dashboard?profile=a:${a.id}&notice=saved`);
+  return redirect(`${tabUrl("artist", a.id, tab)}${tab === "basics" ? "?" : "&"}notice=saved`);
 }
 
 export async function artistDelete(ctx) {
@@ -176,32 +287,6 @@ export async function artistHide(ctx) {
 }
 
 // ---------- venue editor ----------
-async function readVenue(ctx, form) {
-  const f = new Fields(form);
-  const name = f.text("name", { label: "the name of your space", min: 2, max: 80, required: true });
-  const type = f.choice("type", VENUE_TYPES, "living_room");
-  const capacity = f.choice("capacity", CAPACITY, "10-20");
-  const placeText = f.text("place", { label: "a town", required: true, max: 100 });
-  const place = placeText ? await resolvePlace(ctx.env, placeText) : null;
-  if (placeText && !place) f.fail("place", "We could not find that town. Type it and pick from the list, like Burlington, VT.");
-  const description = f.words("description", { label: "your description", max: 200, required: true });
-  const genres = f.multi("genres", GENRE_SET, { max: 8, label: "genre" });
-  const formats = f.multi("formats", FORMATS);
-  const sound = f.choice("sound", SOUND, "acoustic");
-  const offers = f.multi("offers", OFFERS);
-  const payment = f.choice("payment", VENUE_PAY, "tips");
-  const all_ages = f.bool("all_ages");
-  const access_note = f.text("access_note", { label: "the access note", max: 200 });
-  const private_address = f.text("private_address", { label: "the address", max: 200 });
-  const contact = f.contact();
-  const alerts_on = f.bool("alerts_on");
-  const ar = Number(f.choice("alert_radius", Object.fromEntries(ALERT_RADII.map((r) => [r, 1])), "50"));
-  const alert_genres = f.multi("alert_genres", GENRE_SET, { max: 24 });
-  const alerts_paused = f.bool("alerts_paused");
-  const status = f.choice("status", { active: 1, hidden: 1 }, "active");
-  return { f, place, row: { name, type, capacity, description, genres: JSON.stringify(genres), formats: JSON.stringify(formats), sound, offers: JSON.stringify(offers), payment, all_ages, access_note, private_address, contact_method: contact.method, contact_value: contact.value, alerts_on, alert_radius: ar, alert_genres: JSON.stringify(alert_genres), alerts_paused, status } };
-}
-
 export async function venueNewPage(ctx) {
   requireUser(ctx);
   return venueEditor(ctx, { row: null, values: venueDefaults() });
@@ -209,31 +294,27 @@ export async function venueNewPage(ctx) {
 
 export async function venueCreate(ctx) {
   const form = await mutation(ctx);
-  const { f, place, row } = await readVenue(ctx, form);
+  const sent = new Set(["basics", ...presentTabs(form, VENUE_MARK)]);
+  const { f, cols } = await readTabs(ctx, form, VENUE_READ, Object.keys(VENUE_TABS).filter((t) => sent.has(t)));
+  for (const t of Object.keys(VENUE_TABS)) if (!sent.has(t)) Object.assign(cols, await defaultCols(ctx, VENUE_READ, t, venueDefaults()));
   let imageId = null;
   if (f.ok && (await atCap(ctx.env, "venues", ctx.user.id))) f.fail("limit", capMessage("venue"));
   if (f.ok) {
-    const img = await saveImage(ctx.env, ctx.user.id, form.get("photo"));
-    if (img.error) f.fail("photo", img.error);
-    else imageId = img.imageId || null;
+    const ph = await readPhoto(ctx, form, null);
+    if (ph.error) f.fail("photo", ph.error);
+    else imageId = ph.imageId || null;
   }
   if (!f.ok) return venueEditor(ctx, { row: null, values: f.values, errors: f.errors });
-  const slug = await uniqueSlug(ctx.env, "venues", row.name);
-  const now = nowIso();
-  const res = await ctx.env.DB.prepare(
-    `INSERT INTO venues (user_id, slug, name, image_id, type, capacity, description, genres, formats, sound, offers, payment, all_ages, access_note, place_id, private_address,
-       contact_method, contact_value, alerts_on, alert_radius, alert_genres, alerts_paused, status, created_at, updated_at)
-     SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
-     WHERE (SELECT COUNT(*) FROM venues WHERE user_id = ?) < ?`
-  ).bind(ctx.user.id, slug, row.name, imageId, row.type, row.capacity, row.description, row.genres, row.formats, row.sound, row.offers, row.payment, row.all_ages, row.access_note, place.id, row.private_address,
-    row.contact_method, row.contact_value, row.alerts_on, row.alert_radius, row.alert_genres, 0, row.status, now, now, ctx.user.id, PROFILE_CAP).run();
+  const slug = await uniqueSlug(ctx.env, "venues", cols.name);
+  cols.alerts_paused = 0; // a new venue is never paused
+  const res = await insertProfile(ctx, "venues", slug, { ...cols, image_id: imageId });
   if (!res.meta.changes) {
     await deleteImage(ctx.env, imageId);
     return venueEditor(ctx, { row: null, values: f.values, errors: { limit: capMessage("venue") } });
   }
   const vid = res.meta.last_row_id;
-  if (row.alerts_on) await computeAlerts(ctx.env, { venueId: vid });
-  return redirect(`/dashboard?profile=v:${vid}&notice=created`);
+  if (cols.alerts_on) await computeAlerts(ctx.env, { venueId: vid });
+  return redirect(`${tabUrl("venue", vid, "space")}&notice=created`);
 }
 
 export async function venueEditPage(ctx) {
@@ -241,33 +322,36 @@ export async function venueEditPage(ctx) {
   const id = idParam(ctx.params.id);
   const v = id && (await ownedVenue(ctx.env, id, ctx.user.id));
   if (!v) return notFound(ctx);
-  return venueEditor(ctx, { row: v, values: venueValuesFromRow(v) });
+  const tab = ctx.url.searchParams.get("tab") || "basics";
+  if (!hasTab("venue", tab)) return notFound(ctx);
+  return venueEditor(ctx, { row: v, values: venueValuesFromRow(v), tab });
 }
 
-export async function venueUpdate(ctx) {
+export const venueSaveTab = (ctx) => saveVenue(ctx, ctx.params.tab);
+export const venueUpdate = (ctx) => saveVenue(ctx, null);
+
+async function saveVenue(ctx, tab) {
   const form = await mutation(ctx);
+  if (tab !== null && !hasTab("venue", tab)) return notFound(ctx);
   const id = idParam(ctx.params.id);
   const v = id && (await ownedVenue(ctx.env, id, ctx.user.id));
   if (!v) return notFound(ctx);
-  const { f, place, row } = await readVenue(ctx, form);
-  let imageId = v.image_id;
+  const tabs = tab ? [tab] : presentTabs(form, VENUE_MARK);
+  if (!tabs.length) return redirect(tabUrl("venue", v.id));
+  const { f, cols, failTab } = await readTabs(ctx, form, VENUE_READ, tabs);
   let oldImage = null;
-  if (f.ok) {
-    const img = await saveImage(ctx.env, ctx.user.id, form.get("photo"));
-    if (img.error) f.fail("photo", img.error);
-    else if (img.imageId) (oldImage = v.image_id), (imageId = img.imageId);
-    else if (form.get("remove_photo")) (oldImage = v.image_id), (imageId = null);
+  if (f.ok && tabs.includes("basics")) {
+    const ph = await readPhoto(ctx, form, v);
+    if (ph.error) f.fail("photo", ph.error);
+    else if ("imageId" in ph) (cols.image_id = ph.imageId), (oldImage = ph.oldImage);
   }
-  if (!f.ok) return venueEditor(ctx, { row: v, values: f.values, errors: f.errors });
-  await ctx.env.DB.prepare(
-    `UPDATE venues SET name=?, image_id=?, type=?, capacity=?, description=?, genres=?, formats=?, sound=?, offers=?, payment=?, all_ages=?, access_note=?, place_id=?, private_address=?,
-       contact_method=?, contact_value=?, alerts_on=?, alert_radius=?, alert_genres=?, alerts_paused=?, status=?, updated_at=? WHERE id = ? AND user_id = ?`
-  ).bind(row.name, imageId, row.type, row.capacity, row.description, row.genres, row.formats, row.sound, row.offers, row.payment, row.all_ages, row.access_note, place.id, row.private_address,
-    row.contact_method, row.contact_value, row.alerts_on, row.alert_radius, row.alert_genres, row.alerts_paused, row.status, nowIso(), v.id, ctx.user.id).run();
+  if (!f.ok) return venueEditor(ctx, { row: v, values: { ...venueValuesFromRow(v), ...f.values }, errors: f.errors, tab: failTab || (f.errors.photo ? "basics" : tabs[0]) });
+  await updateCols(ctx, "venues", v.id, cols);
   if (oldImage) await deleteImage(ctx.env, oldImage);
   // Recompute whatever changed: alerts toggled, place, radius, genre filter, pause or visibility.
   await computeAlerts(ctx.env, { venueId: v.id });
-  return redirect(`/dashboard?profile=v:${v.id}&notice=saved`);
+  if (tab === null) return redirect(`/dashboard?profile=v:${v.id}&notice=saved`);
+  return redirect(`${tabUrl("venue", v.id, tab)}${tab === "basics" ? "?" : "&"}notice=saved`);
 }
 
 export async function venueDelete(ctx) {

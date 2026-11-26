@@ -27,7 +27,7 @@ test("private street address never appears in any non-owner response", async () 
   }
 
   // Owner: sees the address only inside the edit form, never on the public page.
-  const edit = await owner.get(`/dashboard/venues/${ven.id}/edit`);
+  const edit = await owner.get(`/dashboard/venues/${ven.id}/edit?tab=space`);
   assert.ok(edit.text.includes(addr), "owner sees their own address in the editor");
   const ownPublic = await owner.get(`/v/${ven.slug}`);
   assert.equal(ownPublic.text.includes(addr), false, "not even on the owner's public view");

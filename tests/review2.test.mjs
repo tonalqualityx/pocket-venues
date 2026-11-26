@@ -148,7 +148,7 @@ test("photos: WebP EXIF and XMP chunks are dropped, the VP8X flags cleared and t
 async function uploadArtist(c, buf, type, over = {}) {
   const r = await c.postMultipart("/dashboard/artists/new", { ...artistForm({ name: "Photo Check " + rnd(5) }), photo: file(buf, "p", type), ...over });
   if (r.status !== 303) return { r };
-  const id = r.location.match(/profile=a:(\d+)/)[1];
+  const id = r.location.match(/\/dashboard\/artists\/(\d+)\/edit/)[1];
   const dash = await c.get(`/dashboard?profile=a:${id}`);
   const slug = dash.text.match(/href="\/a\/([a-z0-9-]+)"[^>]*>View public page/)[1];
   const pub = await new Client().get(`/a/${slug}`);

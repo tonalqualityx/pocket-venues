@@ -127,6 +127,8 @@ def check_page(page, name, path, vp, expect=200, shot=True, do_axe=True):
 
 
 # Browser state of a member who can invite (the admin, or the demo account when no admin session exists). Set in main().
+ARTIST_TABS = ["basics", "music", "shows", "contact"]
+VENUE_TABS = ["basics", "space", "shows", "contact", "alerts"]
 INVITER = {"state": None}
 DEMO_INVITE = "/join?code=demo-invite-open-door-0001"  # the waiting invite in seed/demo.sql, never consumed here
 
@@ -287,9 +289,9 @@ def main():
             ("dashboard", "/dashboard", 200),
             ("dashboard venue", f"/dashboard?profile=v:{vid}", 200),
             ("artist new", "/dashboard/artists/new", 200),
-            ("artist edit", f"/dashboard/artists/{aid}/edit", 200),
+            *[(f"artist edit {t}", f"/dashboard/artists/{aid}/edit" + ("" if t == "basics" else f"?tab={t}"), 200) for t in ARTIST_TABS],
             ("venue new", "/dashboard/venues/new", 200),
-            ("venue edit", f"/dashboard/venues/{vid}/edit", 200),
+            *[(f"venue edit {t}", f"/dashboard/venues/{vid}/edit" + ("" if t == "basics" else f"?tab={t}"), 200) for t in VENUE_TABS],
             ("tour new", f"/dashboard/tours/new?artist={aid}", 200),
             *[(f"tour edit {i + 1}", f"/dashboard/tours/{t}/edit", 200) for i, t in enumerate(tour_ids[:1])],
             *[(f"tour edit dates {i + 1}", f"/dashboard/tours/{t}/edit?step=dates", 200) for i, t in enumerate(tour_ids[:1])],
@@ -360,6 +362,8 @@ def main():
         behaviour(browser, states, aid, vid)
         for vp in VIEWPORTS:
             tour_editor_steps(browser, states, vp, aid)
+            editor_tabs(browser, states, vp, aid, vid)
+        editor_tabs_no_js(browser, states, vid)
         initials_fit(browser, states)
         for vp in VIEWPORTS:
             hello_more_menu(browser, states, vp, waiting_hello, "waiting")
@@ -673,7 +677,6 @@ def fill_artist_form(page, name, photo_path):
     page.fill("input[name=place]", "Montpelier, VT")
     page.click("label.choice:has(input[name=genres][value=Folk])")
     page.fill("textarea[name=bio]", "I play songs in kitchens and barns. A plain, honest bio with enough words to read like a person wrote it.")
-    page.fill("input[name=contact_value]", "photo-check@example.test")
     if photo_path:
         page.set_input_files("input[name=photo]", str(photo_path))
 
@@ -695,10 +698,12 @@ def real_photo_upload(browser, vp):
         fail(f"real photo @{vp}: the browser did not finish shrinking the photo (status: {pg.inner_text('[data-photo-status]')!r})")
     pg.click("main button[type=submit]:has-text('Create my profile')")
     pg.wait_for_load_state("networkidle")
-    if "/dashboard" not in pg.url:
+    # a new profile saves Basics, then opens the next tab
+    if not re.search(r"/dashboard/artists/\d+/edit\?tab=music", pg.url):
         fail(f"real photo @{vp}: profile was not created, landed on {pg.url}")
         ctx.close()
         return
+    go(pg, BASE + "/dashboard")
     slug = re.search(r'href="/a/([a-z0-9-]+)"[^>]*>View public page', pg.content())
     slug = slug.group(1) if slug else None
     checked += 1
@@ -735,7 +740,6 @@ def real_photo_upload(browser, vp):
     pg.fill("input[name=name]", vname)
     pg.fill("input[name=place]", "Montpelier, VT")
     pg.fill("textarea[name=description]", "A front room with a rug and a dozen chairs. Neighbors who love quiet music and a kettle that is always on.")
-    pg.fill("input[name=contact_value]", "photo-room@example.test")
     pg.set_input_files("input[name=photo]", str(FIXTURES / "real-photo.png"))
     try:
         pg.wait_for_function("() => document.querySelector('[data-photo-status]').textContent.length > 0", timeout=10000)
@@ -804,8 +808,142 @@ def fill_artist_form_nojs(page, name, photo_path):
     page.fill("input[name=place]", "Montpelier, VT")
     page.click("label.choice:has(input[name=genres][value=Folk])")
     page.fill("textarea[name=bio]", "I play songs in kitchens and barns. A plain, honest bio with enough words to read like a person wrote it.")
-    page.fill("input[name=contact_value]", "photo-check@example.test")
     page.set_input_files("input[name=photo]", str(photo_path))
+
+
+def editor_tabs(browser, states, vp, aid, vid):
+    """The tabbed editors with JavaScript on: tab row, the live card preview beside the form (1440) or behind the Preview button (390),
+    the public link that follows a new name, the Edit pill on the photo, and the #alerts hash landing on the Touring alerts tab.
+    Every tab of an artist and a venue is also axe checked and screenshotted by the page list in main()."""
+    global checked
+    print(f"== editor tabs @{vp}")
+    ctx = new_context(browser, vp, states["demo"])
+    pg = ctx.new_page()
+    errors = []
+    pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    for kind, id_, tabs in (("artists", aid, ARTIST_TABS), ("venues", vid, VENUE_TABS)):
+        go(pg, BASE + f"/dashboard/{kind}/{id_}/edit")
+        checked += 1
+        # a phone shrinks the page to fit anything that sticks out sideways, which innerWidth then hides: it must equal the device width
+        if pg.evaluate("window.innerWidth") != VIEWPORTS[vp]["width"]:
+            fail(f"editor {kind} @{vp}: something sticks out sideways (innerWidth {pg.evaluate('window.innerWidth')})")
+        names = [t.strip() for t in pg.locator(".editor-tabs .editor-tab").all_inner_texts()]
+        if len(names) != len(tabs):
+            fail(f"editor {kind} @{vp}: expected {len(tabs)} tabs, found {names}")
+        if pg.locator(".editor-tabs [aria-current=page]").count() != 1:
+            fail(f"editor {kind} @{vp}: exactly one tab should be current")
+        # the tab row stays inside the viewport width (it scrolls sideways when it must)
+        for t in tabs[1:]:
+            pg.click(f".editor-tabs a[data-tab={t}]")
+            pg.wait_for_load_state("load")
+            if f"tab={t}" not in pg.url or pg.locator(f".editor-tabs a[data-tab={t}][aria-current=page]").count() != 1:
+                fail(f"editor {kind} @{vp}: the {t} tab did not open ({pg.url})")
+        go(pg, BASE + f"/dashboard/{kind}/{id_}/edit")
+        form_box = pg.locator("form.editor-form").bounding_box()
+        side = pg.locator("#editor-preview")
+        toggle = pg.locator("[data-preview-toggle]")
+        checked += 1
+        if vp == "1440":
+            sb = side.bounding_box()
+            if not side.is_visible() or sb is None or sb["x"] < form_box["x"] + form_box["width"] - 1:
+                fail(f"editor {kind} @1440: the card preview should sit to the right of the form")
+            if toggle.is_visible():
+                fail(f"editor {kind} @1440: the Preview button should be hidden on desktop")
+        else:
+            if side.is_visible():
+                fail(f"editor {kind} @390: the preview should be folded behind the Preview button")
+            if not toggle.is_visible() or toggle.inner_text().strip() != "Preview":
+                fail(f"editor {kind} @390: no Preview button")
+            else:
+                toggle.click()
+                pg.wait_for_timeout(150)
+                if not side.is_visible() or toggle.get_attribute("aria-expanded") != "true":
+                    fail(f"editor {kind} @390: the Preview button did not open the preview")
+                else:
+                    run_inplace_checks(pg, f"editor {kind} preview open", vp, shot=False)
+                    pg.screenshot(path=str(SHOTS / f"editor-{kind}-preview-open-390.png"))
+                toggle.click()
+                if side.is_visible():
+                    fail(f"editor {kind} @390: the Preview button did not close the preview")
+    # a saved profile's link never changes: typing a new name shows that the link stays, and the original name hides the note again
+    for kind, id_ in (("artists", aid), ("venues", vid)):
+        go(pg, BASE + f"/dashboard/{kind}/{id_}/edit")
+        checked += 1
+        note = pg.locator("[data-slug-kept] > span")
+        saved_slug = pg.inner_text("[data-slug-saved]")
+        original = pg.input_value("input[name=name]")
+        if note.is_visible():
+            fail(f"editor {kind} @{vp}: the kept link note shows before any typing")
+        pg.fill("input[name=name]", "Renamed Profile Here")
+        if not note.is_visible() or "keeps this link" not in note.inner_text():
+            fail(f"editor {kind} @{vp}: typing a new name did not say the public link stays")
+        if pg.inner_text("[data-slug-saved]") != saved_slug:
+            fail(f"editor {kind} @{vp}: a saved profile's public link changed while typing")
+        pg.fill("input[name=name]", original)
+        if note.is_visible():
+            fail(f"editor {kind} @{vp}: the kept link note stayed after the original name came back")
+    # the live preview follows the typing, and so does the public link of a new profile
+    go(pg, BASE + "/dashboard/artists/new")
+    checked += 1
+    pg.fill("input[name=name]", "Jazz Hands Trio")
+    if pg.inner_text("[data-slug-out]") != "jazz-hands-trio":
+        fail(f"editor new artist @{vp}: the public link did not follow the name ({pg.inner_text('[data-slug-out]')!r})")
+    if pg.locator("[data-preview] .card-title").inner_text().strip() != "Jazz Hands Trio":
+        fail(f"editor new artist @{vp}: the card preview did not follow the name")
+    if pg.locator(".editor-tab.is-locked").count() != 3:
+        fail(f"editor new artist @{vp}: the other three tabs should be locked until the basics are saved")
+    pill = pg.locator(".edit-pill")
+    if not pill.is_visible() or "Edit" not in pill.inner_text():
+        fail(f"editor new artist @{vp}: no Edit pill on the photo")
+    else:
+        fb, pb = pg.locator(".photo-edit-frame").bounding_box(), pill.bounding_box()
+        if not (fb["x"] <= pb["x"] and pb["x"] + pb["width"] <= fb["x"] + fb["width"] + 1 and fb["y"] <= pb["y"] and pb["y"] + pb["height"] <= fb["y"] + fb["height"] + 1):
+            fail(f"editor new artist @{vp}: the Edit pill is not on the photo")
+    if vp == "390":
+        pg.locator("[data-preview-toggle]").click()
+    pg.screenshot(path=str(SHOTS / f"editor-new-artist-typed-{vp}.png"), full_page=True)
+    # an old #alerts link lands on the Touring alerts tab
+    go(pg, BASE + f"/dashboard/venues/{vid}/edit#alerts")
+    pg.wait_for_url(re.compile(r"tab=alerts"), timeout=4000)
+    checked += 1
+    if pg.locator("#alerts input[name=alerts_on]").count() != 1:
+        fail(f"editor venue @{vp}: #alerts did not land on the Touring alerts tab")
+    if errors:
+        fail(f"editor tabs @{vp}: console errors {errors[:3]}")
+    print(f"  ok  editor tabs @{vp}" if not any(f.startswith(f"editor") and f"@{vp}" in f for f in failures) else f"  --  editor tabs @{vp}")
+    ctx.close()
+
+
+def editor_tabs_no_js(browser, states, vid):
+    """With JavaScript off every tab is still a page: the Touring alerts tab opens from its link and the form on it saves."""
+    global checked
+    print("== editor tabs without JavaScript")
+    local = "127.0.0.1" in BASE or "localhost" in BASE
+    ctx = browser.new_context(viewport=VIEWPORTS["1440"], java_script_enabled=False, storage_state=states["demo"], reduced_motion="reduce", extra_http_headers={"CF-Connecting-IP": fake_ip()} if local else {})
+    pg = ctx.new_page()
+    if os.environ.get("PREVIEW_KEY"):
+        pg.goto(BASE + "/preview?key=" + os.environ["PREVIEW_KEY"])
+    pg.goto(BASE + f"/dashboard?profile=v:{vid}", wait_until="load")
+    checked += 1
+    link = pg.locator(f"a[href='/dashboard/venues/{vid}/edit?tab=alerts']")
+    if link.count() == 0:
+        print("    (no alerts link on this dashboard panel; opening the tab directly)")
+        pg.goto(BASE + f"/dashboard/venues/{vid}/edit?tab=alerts", wait_until="load")
+    else:
+        link.first.click()
+        pg.wait_for_load_state("load")
+    if "tab=alerts" not in pg.url or pg.locator("#alerts input[name=alerts_on]").count() != 1:
+        fail(f"editor no-JS: the alerts link did not open the Touring alerts tab ({pg.url})")
+    if not pg.locator("#editor-preview").is_visible():
+        fail("editor no-JS: the saved-state preview should show without JavaScript")
+    pg.click("main button[type=submit]:has-text('Save changes')")
+    pg.wait_for_load_state("load")
+    if "notice=saved" not in pg.url or "tab=alerts" not in pg.url:
+        fail(f"editor no-JS: saving the alerts tab did not come back to it ({pg.url})")
+    else:
+        print("  ok  editor tabs without JavaScript")
+    ctx.close()
 
 
 def initials_fit(browser, states):
