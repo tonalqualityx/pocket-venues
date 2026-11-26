@@ -10,6 +10,18 @@ import { tourEditor } from "../views/forms.js";
 import { mutation, requireUser, idParam, halt } from "./util.js";
 
 const MAX_STOPS = 30;
+export const STEPS = ["route", "dates", "needs"];
+const GO = new Set(["next", "back", "route", "dates", "needs", "save"]);
+
+/** Which step holds the field an error is about. */
+export function stepOfKey(k) {
+  if (/^s\d+_(from|to)$/.test(k)) return "dates";
+  if (k === "title" || k === "artist" || k === "stops" || /^s\d+_place$/.test(k)) return "route";
+  return "needs";
+}
+const errorsFor = (errors, step) => Object.fromEntries(Object.entries(errors).filter(([k]) => stepOfKey(k) === step));
+const firstErrorStep = (errors) => STEPS.find((st) => Object.keys(errors).some((k) => stepOfKey(k) === st)) || "route";
+const stepFrom = (v) => (STEPS.includes(v) ? v : "route");
 
 async function ownedTour(env, id, userId) {
   const t = await env.DB.prepare(`SELECT t.* FROM tours t JOIN artists a ON a.id = t.artist_id WHERE t.id = ? AND a.user_id = ?`).bind(id, userId).first();
@@ -25,7 +37,7 @@ export async function tourNewPage(ctx) {
   const want = idParam(ctx.url.searchParams.get("artist"));
   const artist = artists.find((a) => a.id === want) || artists[0];
   const values = { artist: String(artist.id), title: "", notes: "", draw: "unsure", ask_lineup: artist.lineup, ask_set_length: String(artist.set_length), ask_pay: artist.payment, needs: [], status: "live" };
-  return tourEditor(ctx, { row: null, values, stops: [], artists, artist });
+  return tourEditor(ctx, { row: null, values, stops: [], artists, artist, step: "route", blank: 3 });
 }
 
 function readStopRows(f, form) {
@@ -35,6 +47,7 @@ function readStopRows(f, form) {
     const get = (k) => f.get(`s${i}_${k}`);
     const r = { i, id: idParam(get("id")), place: get("place"), from: get("from"), to: get("to"), flex: !!form.get(`s${i}_flex`) };
     if (!r.place && !r.from && !r.to && !r.id) continue;
+    r.i = rows.length; // numbered in the order they arrive, so messages and field names stay in step when a row was left empty
     rows.push(r);
   }
   return { n, rows };
@@ -86,7 +99,7 @@ async function parseTour(ctx, form, existing = new Map()) {
   const pastUnsent = [...existing.values()].filter((x) => x.date_to < t0 && !seen.has(x.id)).length;
   if (stops.length + pastUnsent < 2) f.fail("stops", "Add at least two stops. A tour needs somewhere to start and somewhere to go.");
   if (stops.length + pastUnsent > MAX_STOPS) f.fail("stops", `A tour can have up to ${MAX_STOPS} stops.`);
-  return { f, n, stops, row: { title, notes, draw, ask_lineup, ask_set_length, ask_pay, needs: JSON.stringify(needs), status } };
+  return { f, n, rows, stops, row: { title, notes, draw, ask_lineup, ask_set_length, ask_pay, needs: JSON.stringify(needs), status } };
 }
 
 const rawStopViews = (rows, existing = new Map()) => rows.map((r) => {
@@ -94,16 +107,47 @@ const rawStopViews = (rows, existing = new Map()) => rows.map((r) => {
   return saved && saved.date_to < today() ? { id: saved.id, past: true, place: `${saved.place_name}, ${saved.place_state}`, from: saved.date_from, to: saved.date_to, flex: !!saved.flexible } : { id: r.id, place: r.place, from: r.from, to: r.to, flex: r.flex };
 });
 
+/**
+ * One handler for both the new and the edit form. The page posts the whole tour every time (the steps off screen ride along as hidden fields),
+ * and the button pressed (`go`) says what to do: move between steps, validating only the step being left, or save with the full validation.
+ * Nothing is written except by go=save (or a post with no go at all, as before), and that always runs parseTour on everything.
+ * Returns a Response for a step view or an error, or null when the tour passed the full validation and should be written.
+ */
+async function stepFlow(ctx, form, { row, artist, artists, existingMap }) {
+  const rawGo = String(form.get("go") || "save");
+  const go = GO.has(rawGo) ? rawGo : "save";
+  const cur = stepFrom(String(form.get("step") || "route"));
+  const parsed = await parseTour(ctx, form, existingMap);
+  const { f, n, rows } = parsed;
+  const values = { ...f.values, artist: String(artist.id), needs: f.values.needs || [] };
+  const views = rawStopViews(rows, existingMap);
+  const render = (step, errors = {}, blank = 0) => tourEditor(ctx, { row, values, stops: views, artists, artist, errors, step, blank });
+  if (go === "save") {
+    if (f.ok) return { parsed };
+    return render(firstErrorStep(f.errors), f.errors);
+  }
+  const from = STEPS.indexOf(cur);
+  if (go === "route" && cur === "route") {
+    // "Add another town" without JavaScript: the same step with one more empty row, up to the limit.
+    return render("route", {}, Math.max(n + 1 - views.length, 1));
+  }
+  const to = go === "next" ? Math.min(from + 1, 2) : go === "back" ? Math.max(from - 1, 0) : STEPS.indexOf(go);
+  if (to > from) {
+    const errors = errorsFor(f.errors, cur);
+    if (Object.keys(errors).length) return render(cur, errors, cur === "route" ? Math.max(n - views.length, 0) : 0);
+  }
+  return render(STEPS[to], {}, STEPS[to] === "route" ? 1 : 0);
+}
+
 export async function tourCreate(ctx) {
   const form = await mutation(ctx);
   const aid = idParam(form.get("artist"));
   const artist = aid && (await ownedArtist(ctx.env, aid, ctx.user.id));
   if (!artist) return notFound(ctx);
-  const { f, n, stops, row } = await parseTour(ctx, form);
-  if (!f.ok) {
-    const artists = await myArtists(ctx.env, ctx.user.id);
-    return tourEditor(ctx, { row: null, values: { ...f.values, artist: String(artist.id), needs: f.values.needs || [] }, stops: rawStopViews(readStopRows(f, form).rows), artists, artist, errors: f.errors, rows: n });
-  }
+  const artists = await myArtists(ctx.env, ctx.user.id);
+  const out = await stepFlow(ctx, form, { row: null, artist, artists, existingMap: new Map() });
+  if (!out.parsed) return out;
+  const { stops, row } = out.parsed;
   const now = nowIso();
   const res = await ctx.env.DB.prepare(
     `INSERT INTO tours (artist_id, title, notes, draw, ask_lineup, ask_set_length, ask_pay, needs, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`
@@ -111,7 +155,6 @@ export async function tourCreate(ctx) {
   const tid = res.meta.last_row_id;
   await ctx.env.DB.batch(stops.map((s, i) => ctx.env.DB.prepare(`INSERT INTO tour_stops (tour_id, place_id, date_from, date_to, flexible, position) VALUES (?,?,?,?,?,?)`).bind(tid, s.placeRow.id, s.from, s.to, s.flex ? 1 : 0, i)));
   await computeAlerts(ctx.env, { tourId: tid });
-  if (form.get("more")) return redirect(`/dashboard/tours/${tid}/edit?rows=${stops.length + 3}&notice=tour_saved`);
   return redirect(`/dashboard?profile=a:${artist.id}&notice=tour_saved`);
 }
 
@@ -122,9 +165,9 @@ export async function tourEditPage(ctx) {
   if (!t) return notFound(ctx);
   const artist = await ownedArtist(ctx.env, t.artist_id, ctx.user.id);
   const t0 = today();
-  const stops = (await stopsForTour(ctx.env, t.id)).map((s) => ({ id: s.id, past: s.date_to < t0, place: `${s.place_name}, ${s.place_state}`, from: s.date_from, to: s.date_to, flex: !!s.flexible }));
-  const rows = Math.min(Math.max(parseInt(ctx.url.searchParams.get("rows"), 10) || 0, stops.length + 1, 4), 40);
-  return tourEditor(ctx, { row: t, values: tourValues(t), stops, artists: [artist], artist, rows });
+  const stops = (await stopsForTour(ctx.env, t.id, { byPosition: true })).map((s) => ({ id: s.id, past: s.date_to < t0, place: `${s.place_name}, ${s.place_state}`, from: s.date_from, to: s.date_to, flex: !!s.flexible }));
+  const step = stepFrom(ctx.url.searchParams.get("step")); // ?rows= from older links is ignored
+  return tourEditor(ctx, { row: t, values: tourValues(t), stops, artists: [artist], artist, step, blank: 1 });
 }
 
 export async function tourUpdate(ctx) {
@@ -135,10 +178,9 @@ export async function tourUpdate(ctx) {
   const artist = await ownedArtist(ctx.env, t.artist_id, ctx.user.id);
   const existing = await stopsForTour(ctx.env, t.id);
   const existingMap = new Map(existing.map((s) => [s.id, s]));
-  const { f, n, stops, row } = await parseTour(ctx, form, existingMap);
-  if (!f.ok) {
-    return tourEditor(ctx, { row: t, values: { ...f.values, artist: String(artist.id), needs: f.values.needs || [] }, stops: rawStopViews(readStopRows(f, form).rows, existingMap), artists: [artist], artist, errors: f.errors, rows: n });
-  }
+  const out = await stepFlow(ctx, form, { row: t, artist, artists: [artist], existingMap });
+  if (!out.parsed) return out;
+  const { stops, row } = out.parsed;
   const keep = new Set();
   const stmts = [
     ctx.env.DB.prepare(`UPDATE tours SET title=?, notes=?, draw=?, ask_lineup=?, ask_set_length=?, ask_pay=?, needs=?, status=?, updated_at=? WHERE id = ?`)
@@ -160,7 +202,6 @@ export async function tourUpdate(ctx) {
   for (const old of existing) if (!keep.has(old.id)) stmts.push(ctx.env.DB.prepare(`DELETE FROM tour_stops WHERE id = ? AND tour_id = ?`).bind(old.id, t.id));
   await ctx.env.DB.batch(stmts);
   await computeAlerts(ctx.env, { tourId: t.id });
-  if (form.get("more")) return redirect(`/dashboard/tours/${t.id}/edit?rows=${stops.length + 3}&notice=tour_saved`);
   return redirect(`/dashboard?profile=a:${artist.id}&notice=tour_saved`);
 }
 

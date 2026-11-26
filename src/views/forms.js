@@ -1,9 +1,11 @@
 import { html, raw } from "../lib/html.js";
 import { GENRES, LINEUPS, SET_LENGTHS, ORIGINALS, ARTIST_PAY, TRAVEL, PA, CONTACT_METHODS, ACCENTS, VENUE_TYPES, CAPACITY, FORMATS, SOUND, OFFERS, VENUE_PAY, ALERT_RADII, DRAW, TOUR_NEEDS } from "../lib/options.js";
 import { parsePlaceText } from "../lib/geo.js";
-import { fmtRange } from "../lib/dates.js";
+import { fmtRange, today, addMonths, STOP_MAX_MONTHS, STOP_MAX_DAYS } from "../lib/dates.js";
 import { page } from "./layout.js";
 import { textField, placeField, placeDatalist, textareaField, selectField, choiceGroup, checkField, errorSummary, csrfInput, genreOptions, artistCard, venueCard, icon, fieldShell } from "./components.js";
+
+const MAX_STOP_ROWS = 30;
 
 function accentGroup(value, error) {
   const cur = value || "clay";
@@ -168,22 +170,53 @@ export function venueEditor(ctx, { row, values, errors = {} }) {
 }
 
 // ---------------- tour ----------------
-export function stopRow(i, s = {}, errors = {}) {
+// The tour editor is three steps (Route, Dates, What you need). Every step is one form that posts the whole tour: the fields of the steps
+// not on screen ride along as hidden inputs with the same names, so moving between steps loses nothing and nothing is saved until Save.
+const TOUR_STEPS = [["route", "Route"], ["dates", "Dates"], ["needs", "What you need"]];
+const hid = (name, value) => html`<input type="hidden" name="${name}" value="${value ?? ""}">`;
+
+/** Hidden inputs for one stop. `skip` names the fields that are on screen as real controls. A passed stop only ever carries its id. */
+function carryStop(i, s, skip = []) {
+  const p = (k) => `s${i}_${k}`;
+  return html`${s.id ? hid(p("id"), s.id) : ""}${s.past ? "" : html`${skip.includes("place") ? "" : hid(p("place"), s.place)}${skip.includes("dates") ? "" : html`${hid(p("from"), s.from)}${hid(p("to"), s.to)}`}${skip.includes("flex") || !s.flex ? "" : hid(p("flex"), "1")}`}`;
+}
+
+const pastNote = html`<p class="hint">This stop has passed, so it stays as it was.</p>`;
+
+/** A town row on the Route step. Without JavaScript this is the town input; with it, a chip stands in for the row and this row holds the values. */
+function routeRow(i, s = {}, errors = {}) {
   const p = (k) => `s${i}_${k}`;
   if (s.past) {
     // A stop that has already happened is part of the record. It stays as it is and cannot be edited.
-    return html`<fieldset class="stop-row stop-past" data-stop>
+    return html`<fieldset class="stop-row stop-past" data-stop data-past data-label="${s.place}">
       <legend class="label">Stop ${i + 1}</legend>
-      <input type="hidden" name="${p("id")}" value="${s.id}">
+      ${hid(p("id"), s.id)}
       <p class="with-icon">${icon("calendar")}<span><strong>${s.place}</strong>, ${fmtRange(s.from, s.to)}</span></p>
-      <p class="hint">This stop has passed, so it stays as it was.</p>
+      ${pastNote}
     </fieldset>`;
   }
   return html`<fieldset class="stop-row" data-stop>
     <legend class="label">Stop ${i + 1}</legend>
-    ${s.id ? html`<input type="hidden" name="${p("id")}" value="${s.id}">` : ""}
+    ${carryStop(i, s, ["place"])}
     ${placeField({ name: p("place"), label: "Town", value: s.place || "", error: errors[p("place")], required: false, hint: "" })}
-    <div class="stop-dates">
+  </fieldset>`;
+}
+
+/** A stop's dates on the Dates step. The From and To inputs are the no-JavaScript fallback; range-picker.js puts a calendar over them. */
+function datesRow(i, s = {}, errors = {}, lim) {
+  const p = (k) => `s${i}_${k}`;
+  if (s.past) {
+    return html`<fieldset class="stop-row stop-past" data-stop>
+      <legend class="label">Stop ${i + 1}: ${s.place}</legend>
+      ${hid(p("id"), s.id)}
+      <p class="with-icon">${icon("calendar")}<span>${fmtRange(s.from, s.to)}</span></p>
+      ${pastNote}
+    </fieldset>`;
+  }
+  return html`<fieldset class="stop-row" data-stop data-range data-today="${lim.today}" data-latest="${lim.latest}" data-maxdays="${STOP_MAX_DAYS}">
+    <legend class="label">Stop ${i + 1}: ${s.place || "No town yet"}</legend>
+    ${carryStop(i, s, ["dates", "flex"])}
+    <div class="stop-dates" data-range-inputs>
       ${textField({ name: p("from"), label: "From", type: "date", value: s.from || "", error: errors[p("from")] })}
       ${textField({ name: p("to"), label: "To", type: "date", value: s.to || "", error: errors[p("to")] })}
     </div>
@@ -191,39 +224,96 @@ export function stopRow(i, s = {}, errors = {}) {
   </fieldset>`;
 }
 
-export function tourEditor(ctx, { row, values, stops, artists, artist, errors = {}, rows }) {
+function stepNav(step) {
+  const at = TOUR_STEPS.findIndex(([k]) => k === step);
+  return html`<nav class="tour-steps" aria-label="Tour steps"><ol>${TOUR_STEPS.map(([k, name], i) => i === at
+    ? html`<li><span class="tour-step is-current" aria-current="step"><span class="tour-step-n">${i + 1}</span> ${name}</span></li>`
+    : html`<li><button class="tour-step" type="submit" name="go" value="${k}"><span class="tour-step-n">${i + 1}</span> ${name}</button></li>`)}</ol></nav>`;
+}
+
+export function tourEditor(ctx, { row, values, stops, artists, artist, errors = {}, step = "route", blank = 0 }) {
   const v = values;
   const editing = !!row;
-  const n = rows ?? Math.max(4, stops.length + 1);
-  const body = html`<section class="wrap section">
-    <p class="crumbs"><a href="/dashboard">Dashboard</a> / ${editing ? "Edit tour" : "New tour"}</p>
-    <h1 class="h2">${editing ? `Edit ${row.title}` : "Post a passing through tour"}</h1>
-    <form class="editor-form editor-narrow" method="post" action="${editing ? `/dashboard/tours/${row.id}/edit` : "/dashboard/tours/new"}" novalidate data-tour-form>
-      ${csrfInput(ctx)}
-      <input type="hidden" name="nstops" value="${n}" data-nstops>
-      ${errorSummary(errors)}
-      ${section("The tour", "Venues near your route get a heads up. They never see anything about you that is not on your public profile.",
-        editing ? html`<input type="hidden" name="artist" value="${artist.id}"><p class="with-icon">${icon("music")}<span>Playing as <strong>${artist.name}</strong></span></p>` : selectField({ name: "artist", label: "Which artist profile?", options: Object.fromEntries(artists.map((a) => [a.id, a.name])), value: v.artist }),
+  if (!TOUR_STEPS.some(([k]) => k === step)) step = "route";
+  const t0 = today();
+  const lim = { today: t0, latest: addMonths(t0, STOP_MAX_MONTHS) };
+  const needs = Array.isArray(v.needs) ? v.needs : [];
+  const room = Math.max(MAX_STOP_ROWS - stops.length, 0);
+  const rows = step === "route" ? Math.min(Math.max(blank, 1), room) : 0;
+  const stepErrors = errors.stops ? html`<p class="error">${icon("flag")}<span>${errors.stops}</span></p>` : "";
+  // what each step shows; everything else is carried
+  const showArtist = step === "route";
+  const showAsk = step === "needs";
+  const carriedArtist = showArtist && !editing ? "" : hid("artist", artist.id);
+  const carried = html`${carriedArtist}
+    ${step === "route" ? "" : hid("title", v.title)}
+    ${showAsk ? "" : html`${hid("notes", v.notes)}${hid("draw", v.draw)}${hid("ask_lineup", v.ask_lineup)}${hid("ask_set_length", v.ask_set_length)}${hid("ask_pay", v.ask_pay)}${needs.map((x) => hid("needs", x))}`}${showAsk && editing ? "" : hid("status", v.status || "live")}`;
+
+  let main;
+  if (step === "route") {
+    main = html`${section("The tour", "Venues near your route get a heads up. They never see anything about you that is not on your public profile.",
+        editing ? html`<p class="with-icon">${icon("music")}<span>Playing as <strong>${artist.name}</strong></span></p>` : selectField({ name: "artist", label: "Which artist profile?", options: Object.fromEntries(artists.map((a) => [a.id, a.name])), value: v.artist }),
         textField({ name: "title", label: "Name this tour", value: v.title, maxlength: 80, error: errors.title, required: true, hint: "Like Fall Northeast Run." }),
-        textareaField({ name: "notes", label: "Notes for hosts", value: v.notes, chars: 500, rows: 4, optional: true, error: errors.notes, hint: "Who you are bringing, what a night looks like, what you need." }),
       )}
-      ${section("The ask", "",
+      ${section("Your route", "Add the towns in the order you will play them. At least two, up to 30. You pick the dates next.",
+        stepErrors,
+        html`<div data-route-js hidden>
+          <ol class="stop-chips" data-chips aria-label="Your route, in order"></ol>
+          <div class="add-town">
+            <div class="field"><label class="label" for="add-town-input">Add a town</label><p class="hint" id="add-town-hint">Type a town and pick it from the list, like Burlington, VT.</p>
+            <input class="input" id="add-town-input" name="add_town" type="text" list="place-options" autocomplete="off" data-place-input data-add-input aria-describedby="add-town-hint"></div>
+            <button class="btn btn-ghost" type="button" data-add-town>${icon("plus")}Add</button>
+          </div>
+          <p class="sr-only" role="status" data-chips-status></p>
+        </div>`,
+        html`<div class="stops" data-stops>${stops.map((s, i) => routeRow(i, s, errors))}${Array.from({ length: rows }, (_, k) => routeRow(stops.length + k, {}, errors))}</div>`,
+        html`<p data-no-js-add><button class="btn btn-ghost" type="submit" name="go" value="route">${icon("plus")}Add another town</button></p>`,
+      )}`;
+  } else if (step === "dates") {
+    main = section("Dates for each stop", `Pick the first and last day of each stop. A stop can last up to ${STOP_MAX_DAYS} days and can be up to ${STOP_MAX_MONTHS} months ahead.`,
+      stepErrors,
+      html`<div class="stops">${stops.map((s, i) => datesRow(i, s, errors, lim))}</div>`);
+  } else {
+    main = html`${section("The ask", "",
         choiceGroup({ name: "draw", legend: "People you expect to bring", options: DRAW, value: v.draw, tone: "tone-artist" }),
         choiceGroup({ name: "ask_lineup", legend: "Lineup", options: LINEUPS, value: v.ask_lineup, tone: "tone-artist" }),
         choiceGroup({ name: "ask_set_length", legend: "Set length", options: SET_LENGTHS, value: v.ask_set_length, tone: "tone-artist" }),
         choiceGroup({ name: "ask_pay", legend: "What you hope for", options: ARTIST_PAY, value: v.ask_pay, tone: "tone-artist" }),
-        choiceGroup({ name: "needs", legend: "What you need", options: TOUR_NEEDS, value: v.needs, type: "checkbox", tone: "tone-artist" }),
+        choiceGroup({ name: "needs", legend: "What you need", options: TOUR_NEEDS, value: needs, type: "checkbox", tone: "tone-artist" }),
+        textareaField({ name: "notes", label: "Notes for hosts", value: v.notes, chars: 500, rows: 4, optional: true, error: errors.notes, hint: "Who you are bringing, what a night looks like, what you need." }),
       )}
-      ${section("The stops", "Add at least two. Each stop can last up to 14 days and can be up to 18 months ahead. Leave extra rows empty. Only future dates show.",
-        errors.stops ? html`<p class="error">${icon("flag")}<span>${errors.stops}</span></p>` : "",
-        html`<div class="stops" data-stops>${Array.from({ length: n }, (_, i) => stopRow(i, stops[i] || {}, errors))}</div>`,
-        html`<p><button class="btn btn-ghost" type="submit" name="more" value="1" data-add-stop>${icon("plus")}Save and add more stops</button></p>`,
-      )}
-      ${editing ? section("Visibility", "", selectField({ name: "status", label: "Show this tour?", options: { live: "Live, venues near the route are told", hidden: "Hidden, only you can see it" }, value: v.status })) : ""}
-      <div class="form-actions"><button class="btn btn-primary" type="submit">${editing ? "Save tour" : "Post my tour"}</button><a class="btn btn-ghost" href="/dashboard">Cancel</a></div>
+      ${editing ? section("Visibility", "", selectField({ name: "status", label: "Show this tour?", options: { live: "Live, venues near the route are told", hidden: "Hidden, only you can see it" }, value: v.status })) : ""}`;
+  }
+  // stops not on the Dates and Route screens ride along; on Route the rows above carry their own dates
+  const stopCarry = step === "needs" ? stops.map((s, i) => carryStop(i, s)) : "";
+  const total = stops.length + rows;
+  const nextBtn = html`<button class="btn btn-primary" type="submit" name="go" value="next">Next</button>`;
+  const backBtn = html`<button class="btn btn-ghost" type="submit" name="go" value="back">Back</button>`;
+  const saveBtn = html`<button class="btn ${step === "needs" ? "btn-primary" : "btn-ghost"}" type="submit" name="go" value="save">${editing ? "Save tour" : "Post my tour"}</button>`;
+  const actions = step === "route"
+    ? html`${nextBtn}${editing ? saveBtn : ""}`
+    : step === "dates"
+      ? html`${nextBtn}${backBtn}${editing ? saveBtn : ""}`
+      : html`${saveBtn}${backBtn}`;
+  const heading = editing ? `Edit ${row.title}` : "Post a passing through tour";
+  const body = html`<section class="wrap section">
+    <p class="crumbs"><a href="/dashboard">Dashboard</a> / ${editing ? "Edit tour" : "New tour"}</p>
+    <h1 class="h2">${heading}</h1>
+    <form class="editor-form editor-narrow tour-form" method="post" action="${editing ? `/dashboard/tours/${row.id}/edit` : "/dashboard/tours/new"}" novalidate data-tour-form data-step="${step}">
+      ${csrfInput(ctx)}
+      <button class="sr-only" type="submit" name="go" value="${step === "needs" ? "save" : "next"}" tabindex="-1">${step === "needs" ? (editing ? "Save tour" : "Post my tour") : "Next"}</button>
+      <input type="hidden" name="step" value="${step}">
+      <input type="hidden" name="nstops" value="${total}" data-nstops>
+      ${stepNav(step)}
+      ${errorSummary(errors)}
+      ${carried}
+      ${stopCarry}
+      ${main}
+      <div class="form-actions">${actions}<a class="btn btn-ghost" href="/dashboard">Cancel</a></div>
     </form>
     ${editing ? deleteBlock(ctx, `/dashboard/tours/${row.id}/delete`, "tour", row.title) : ""}
     ${placeDatalist()}
   </section>`;
-  return page(ctx, { title: editing ? "Edit tour" : "New tour", body, noindex: true, status: Object.keys(errors).length ? 422 : 200, scripts: ["/js/places.js", "/js/tour-form.js"] });
+  const scripts = ["/js/places.js", ...(step === "route" ? ["/js/tour-form.js"] : step === "dates" ? ["/js/range-picker.js"] : [])];
+  return page(ctx, { title: editing ? "Edit tour" : "New tour", body, noindex: true, status: Object.keys(errors).length ? 422 : 200, scripts });
 }

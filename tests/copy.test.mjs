@@ -61,7 +61,7 @@ test("copy and markup rules hold on every signed-in page", async () => {
     pages.push(`/dashboard?profile=${k}:${id}`, k === "a" ? `/dashboard/artists/${id}/edit` : `/dashboard/venues/${id}/edit`);
   }
   const tourIds = new Set([...(await demo.get("/dashboard?profile=a:1")).text.matchAll(/dashboard\/tours\/(\d+)\/edit/g)].map((m) => m[1]));
-  for (const t of tourIds) pages.push(`/dashboard/tours/${t}/edit`);
+  for (const t of tourIds) pages.push(`/dashboard/tours/${t}/edit`, `/dashboard/tours/${t}/edit?step=dates`, `/dashboard/tours/${t}/edit?step=needs`);
   const noAlert = pages.length;
   for (const p of pages) {
     const r = await demo.get(p);

@@ -141,9 +141,10 @@ export async function tourById(env, id) {
   const t = await env.DB.prepare(`SELECT * FROM tours WHERE id = ?`).bind(id).first();
   return shape(t);
 }
-export async function stopsForTour(env, tourId) {
+/** A tour's stops, by date for the public page and alerts. `{ byPosition: true }` gives the artist's own route order, as the editor saved it. */
+export async function stopsForTour(env, tourId, { byPosition = false } = {}) {
   const r = await env.DB.prepare(
-    `SELECT s.*, p.name AS place_name, p.state AS place_state, p.lat, p.lng FROM tour_stops s JOIN places p ON p.id = s.place_id WHERE s.tour_id = ? ORDER BY s.date_from, s.position, s.id`
+    `SELECT s.*, p.name AS place_name, p.state AS place_state, p.lat, p.lng FROM tour_stops s JOIN places p ON p.id = s.place_id WHERE s.tour_id = ? ORDER BY ${byPosition ? "s.position, s.id" : "s.date_from, s.position, s.id"}`
   ).bind(tourId).all();
   return r.results;
 }

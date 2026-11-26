@@ -292,6 +292,8 @@ def main():
             ("venue edit", f"/dashboard/venues/{vid}/edit", 200),
             ("tour new", f"/dashboard/tours/new?artist={aid}", 200),
             *[(f"tour edit {i + 1}", f"/dashboard/tours/{t}/edit", 200) for i, t in enumerate(tour_ids[:1])],
+            *[(f"tour edit dates {i + 1}", f"/dashboard/tours/{t}/edit?step=dates", 200) for i, t in enumerate(tour_ids[:1])],
+            *[(f"tour edit needs {i + 1}", f"/dashboard/tours/{t}/edit?step=needs", 200) for i, t in enumerate(tour_ids[:1])],
             ("alerts", "/dashboard/alerts", 200),
             ("hellos", "/dashboard/hellos", 200),
             ("hellos sent", "/dashboard/hellos?tab=sent", 200),
@@ -356,6 +358,8 @@ def main():
 
         # ---- behaviour checks on the real page, not just static markup ----
         behaviour(browser, states, aid, vid)
+        for vp in VIEWPORTS:
+            tour_editor_steps(browser, states, vp, aid)
         initials_fit(browser, states)
         for vp in VIEWPORTS:
             hello_more_menu(browser, states, vp, waiting_hello, "waiting")
@@ -366,6 +370,98 @@ def main():
         no_js_photo_upload(browser)
         browser.close()
     return finish()
+
+
+def tour_editor_steps(browser, states, vp, aid):
+    """The tour editor with JavaScript on: Route (chips), Dates (range picker open, a range chosen, the Set button states it), What you need.
+    Each step is screenshotted and axe checked at this viewport. Nothing is saved (the form is never posted with go=save)."""
+    import datetime as dt
+    print(f"== tour editor steps @{vp}")
+    ctx = new_context(browser, vp, states["demo"])
+    pg = ctx.new_page()
+    errors = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    go(pg, BASE + f"/dashboard/tours/new?artist={aid}")
+    run_inplace_checks(pg, "tour new route", vp)
+    pg.fill("input[name=title]", "Smoke Run")
+    for town in ("Burlington, VT", "Albany, NY", "Hudson, NY"):
+        pg.fill("#add-town-input", town)
+        pg.click("[data-add-town]")
+    if pg.locator(".stop-chip").count() != 3:
+        fail(f"tour editor @{vp}: expected 3 town chips, found {pg.locator('.stop-chip').count()}")
+    pg.click('button[aria-label="Move down Burlington, VT"]')
+    first = pg.locator(".stop-chip-name").first.text_content()
+    if first != "Albany, NY":
+        fail(f"tour editor @{vp}: Move down did not reorder the chips (first is {first})")
+    pg.click('button[aria-label="Remove Hudson, NY"]')
+    off = pg.evaluate("() => [...document.querySelectorAll('.stop-chip button')].filter(b => { const r = b.getBoundingClientRect(); return r.left < 0 || r.right > window.innerWidth; }).length")
+    if off:
+        fail(f"tour editor @{vp}: {off} chip button(s) outside the viewport")
+    run_inplace_checks(pg, "tour new route chips", vp)
+    pg.fill("#add-town-input", "Hudson, NY")
+    pg.click("[data-add-town]")
+    pg.click(".form-actions button[value=next]")
+    pg.wait_for_load_state("networkidle")
+    if pg.locator("fieldset[data-range]").count() != 3:
+        fail(f"tour editor @{vp}: Dates step should show 3 stops, found {pg.locator('fieldset[data-range]').count()}")
+    run_inplace_checks(pg, "tour new dates", vp)
+    fs = pg.locator("fieldset[data-range]").first
+    fs.locator(".range > button").first.click()
+
+    def click_day(day):
+        key = day.isoformat()
+        for _ in range(3):
+            if fs.locator(f'[data-date="{key}"]').count():
+                break
+            fs.locator('[aria-label="Next month"]').click()
+        fs.locator(f'[data-date="{key}"]').click()
+
+    d1 = dt.date.today() + dt.timedelta(days=10)
+    d2 = d1 + dt.timedelta(days=2)
+    click_day(d1)
+    click_day(d2)
+    mon = lambda d: d.strftime("%b")
+    want = f"Set {mon(d1)} {d1.day} to {d2.day}" if d1.month == d2.month else f"Set {mon(d1)} {d1.day} to {mon(d2)} {d2.day}"
+    if d1.year != d2.year:
+        want = f"Set {mon(d1)} {d1.day}, {d1.year} to {mon(d2)} {d2.day}, {d2.year}"
+    got = fs.locator(".range-foot .btn-primary").text_content()
+    if got != want:
+        fail(f"tour editor @{vp}: range button says {got!r}, expected {want!r}")
+    pressed = fs.locator('.range-day[aria-pressed="true"]').count()
+    if pressed != 3:
+        fail(f"tour editor @{vp}: expected 3 chosen days, found {pressed}")
+    run_inplace_checks(pg, "tour new dates range picker open", vp)
+    fs.locator(".range-foot .btn-primary").click()
+    if fs.locator("input[name$=_from]").input_value() != d1.isoformat() or fs.locator("input[name$=_to]").input_value() != d2.isoformat():
+        fail(f"tour editor @{vp}: Set did not write the From and To dates")
+    # change a town in place: go back to Route, change the first chip, and its dates must still be there on the Dates step
+    pg.click(".form-actions button[value=back]")
+    pg.wait_for_load_state("networkidle")
+    pg.click('button[aria-label="Change town Albany, NY"]')
+    pg.fill('input[aria-label="Town for stop 1"]', "Rochester, NY")
+    run_inplace_checks(pg, "tour new route change town", vp)
+    pg.keyboard.press("Enter")
+    if pg.locator(".stop-chip-name").first.text_content() != "Rochester, NY":
+        fail(f"tour editor @{vp}: Change town did not rename the chip")
+    pg.click(".form-actions button[value=next]")
+    pg.wait_for_load_state("networkidle")
+    fs = pg.locator("fieldset[data-range]").first
+    if "Rochester, NY" not in fs.locator("legend").text_content() or fs.locator("input[name$=_from]").input_value() != d1.isoformat() or fs.locator("input[name$=_to]").input_value() != d2.isoformat():
+        fail(f"tour editor @{vp}: changing a town lost the stop's dates")
+    # chip buttons sit in a tidy grid inside the viewport
+    for i in (1, 2):
+        d = dt.date.today() + dt.timedelta(days=20 + i * 7)
+        pg.locator("fieldset[data-range]").nth(i).locator("input[name$=_from]").evaluate("(e, v) => { e.value = v }", d.isoformat())
+        pg.locator("fieldset[data-range]").nth(i).locator("input[name$=_to]").evaluate("(e, v) => { e.value = v }", d.isoformat())
+    pg.click(".form-actions button[value=next]")
+    pg.wait_for_load_state("networkidle")
+    if pg.locator("main h2", has_text="The ask").count() != 1:
+        fail(f"tour editor @{vp}: Next from Dates did not reach What you need")
+    run_inplace_checks(pg, "tour new needs", vp)
+    if errors:
+        fail(f"tour editor @{vp}: console errors {errors[:3]}")
+    ctx.close()
 
 
 def hello_more_menu(browser, states, vp, hello_id, state):
