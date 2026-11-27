@@ -69,7 +69,7 @@ export async function helloNewPage(ctx) {
   const mine = visibleOnly(everyone);
   if (!mine.length) {
     const hiddenOnly = everyone.length > 0;
-    return page(ctx, { title: hiddenOnly ? "Make a profile live first" : "Make a profile first", noindex: true, body: html`<section class="wrap narrow section"><h1 class="h2">${hiddenOnly ? "Make a profile live first" : "Make a profile first"}</h1><p class="lead">${hiddenOnly ? `Your profiles are hidden right now. Hellos go out from a live profile, so ${t.row.name} can see who is asking.` : `Hellos go out from one of your profiles, so ${t.row.name} knows who is asking.`}</p><p>${hiddenOnly ? html`<a class="btn btn-primary" href="/dashboard">Go to your dashboard</a>` : html`<a class="btn btn-primary" href="/dashboard/artists/new">I play music</a> <a class="btn btn-primary btn-pine" href="/dashboard/venues/new">I have a room</a>`}</p></section>` });
+    return page(ctx, { title: hiddenOnly ? "Make a profile live first" : "Make a profile first", noindex: true, body: html`<section class="wrap narrow section"><h1 class="h2">${hiddenOnly ? "Make a profile live first" : "Make a profile first"}</h1><p class="lead">${hiddenOnly ? `Your profiles are hidden right now. Hellos go out from a live profile, so ${t.row.name} can see who is asking.` : `Hellos go out from one of your profiles, so ${t.row.name} knows who is asking.`}</p><p>${hiddenOnly ? html`<a class="btn btn-primary" href="/dashboard">Go to your dashboard</a>` : html`<a class="btn btn-primary" href="/dashboard/artists/new">I play music</a> <a class="btn btn-primary" href="/dashboard/venues/new">I have a room</a>`}</p></section>` });
   }
   let from = q.get("from") || "";
   if (!mine.some((p) => `${p.short}:${p.row.id}` === from) && !mine.some((p) => `${p.short}:${p.row.slug}` === from)) from = `${mine[0].short}:${mine[0].row.id}`;
@@ -315,7 +315,7 @@ export async function helloPage(ctx) {
       title: "Page not found",
       status: 404,
       noindex: true,
-      body: html`<section class="wrap narrow section"><h1 class="h1">We could not find that page</h1><p class="lead">Hellos are only shown to the two people in them. If this one is yours, sign in to see it.</p><p><a class="btn btn-primary" href="/signin?next=${next}">Sign in</a></p></section>`,
+      body: html`<section class="wrap narrow section"><h1 class="h1">We could not find that page</h1><p class="lead">Hellos are only shown to the two people in them. If this one is yours, sign in to see it.</p><p class="page-actions"><a class="btn btn-primary" href="/signin?next=${next}">Sign in</a></p></section>`,
     });
   }
   requireUser(ctx);

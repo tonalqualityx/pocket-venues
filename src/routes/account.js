@@ -42,7 +42,7 @@ function venueBlock(ctx, v, { values, errors = {} } = {}) {
       ${choiceGroup({ name: "alert_genres", legend: "Only these genres", options: genreOptions(), value: val.alert_genres, type: "checkbox", hint: "Leave all unchecked to hear about everyone.", error: errors.alert_genres, tone: "tone-venue" })}
     </details>
     ${checkField({ name: "alerts_paused", label: "Pause alerts for now", checked: val.alerts_paused })}
-    <p><button class="btn btn-primary btn-pine" type="submit">Save alerts for ${v.name}</button></p>
+    <p><button class="btn btn-primary" type="submit">Save alerts for ${v.name}</button></p>
   </form>`;
 }
 
@@ -59,7 +59,7 @@ async function settingsPage(ctx, { venueErrors = null, status = 200 } = {}) {
       <p><button class="btn btn-primary" type="submit">Save email choices</button></p>
     </form>
     <section aria-labelledby="ta-h">
-      <h2 class="h2" id="ta-h">${icon("bell")}Touring alerts</h2>
+      <h2 class="h3 section-h" id="ta-h">${icon("bell")}Touring alerts</h2>
       ${venues.length
         ? html`<p class="muted">Each of your spaces has its own alerts. The digest above only lists spaces with alerts on.</p>
           ${venues.map((v) => venueBlock(ctx, v, venueErrors && venueErrors.id === v.id ? venueErrors : {}))}`

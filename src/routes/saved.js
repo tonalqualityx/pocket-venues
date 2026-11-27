@@ -62,7 +62,7 @@ export async function savedPage(ctx) {
       ? emptyState({ title: "No saved artists yet", text: "Tap the heart on an artist to keep them here. Only you can see this list.", action: html`<a class="btn btn-primary" href="/artists">Find an artist</a>` })
       : emptyState({ title: "No saved spaces yet", text: "Tap the heart on a space to keep it here. Only you can see this list.", action: html`<a class="btn btn-primary" href="/venues">Find a venue</a>` });
   const body = html`<section class="wrap section saved">
-    <h1 class="h2">Saved</h1>
+    <h1 class="h1">Saved</h1>
     <p class="lead lead-sm">Only you can see this list. Nobody is told when you save someone.</p>
     <nav class="tabs" aria-label="Saved"><ul>${tabLink("artists")}${tabLink("spaces")}</ul></nav>
     ${items.length ? html`<div class="grid">${items.map(card)}</div>${pagination(new URLSearchParams({ tab }), pg, pages)}` : empty}

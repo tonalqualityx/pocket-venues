@@ -872,7 +872,7 @@ test("D1: the alerts page shows one card per tour, with its stops inside, one In
   assert.equal(mine.length, 1, "one card, not one per stop");
   const text = stripTags(mine[0]);
   for (const town of ["Burlington, VT", "Barre, VT", "Stowe, VT", "Waterbury, VT"]) assert.ok(text.includes(`Near ${town}`), town);
-  assert.equal((mine[0].match(/class="btn btn-primary btn-pine"/g) || []).length, 1, "Interested once per tour");
+  assert.equal((mine[0].match(/class="btn btn-primary"/g) || []).length, 1, "Interested once per tour");
   assert.equal((mine[0].match(/\/dismiss"/g) || []).length, 1);
   assert.match(mine[0], new RegExp(`alert=\\d+`));
   // Interested prefills the earliest stop window

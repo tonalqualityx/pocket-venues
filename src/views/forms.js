@@ -147,7 +147,7 @@ export function artistEditor(ctx, { row, values, errors = {}, then = "", tab = "
         checkField({ name: "needs_stay", label: "I often need a place to stay when I tour", checked: v.needs_stay }),
         checkField({ name: "all_ages", label: "My shows are all ages friendly", checked: v.all_ages }),
       )}
-      ${editing ? html`<section class="form-section" id="tours"><h2 class="h3">Passing through</h2><p class="muted">Post the towns and dates of a tour, and hosts near the route hear about it.</p><p><a class="btn btn-tour" href="/dashboard/tours/new?artist=${row.id}">${icon("plus")}Post a tour</a></p></section>` : ""}`,
+      ${editing ? html`<section class="form-section" id="tours"><h2 class="h3">Passing through</h2><p class="muted">Post the towns and dates of a tour, and hosts near the route hear about it.</p><p><a class="btn btn-primary" href="/dashboard/tours/new?artist=${row.id}">${icon("plus")}Post a tour</a></p></section>` : ""}`,
     contact: () => section("How people reach you", "Never shown on your page. After you accept a hello, the person who sent it sees this, and you see theirs.",
         selectField({ name: "contact_method", label: "Contact method", options: CONTACT_METHODS, value: v.contact_method }),
         textField({ name: "contact_value", label: "Your email, phone, or handle", value: v.contact_value, error: errors.contact_value, required: true, autocomplete: "off" }),

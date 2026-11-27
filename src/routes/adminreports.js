@@ -95,7 +95,7 @@ function doneView(x) {
 
 function reportCard(ctx, x, state) {
   const who = x.reporter_name || x.reporter_email;
-  return html`<article class="hello-row ${x.resolved_at ? "hello-declined" : ""}" data-report="${x.id}">
+  return html`<article class="hello-row hello-row-plain ${x.resolved_at ? "hello-declined" : ""}" data-report="${x.id}">
     <div class="hello-head"><h2 class="hello-name">${x.target_type}: ${x.target_slug ? html`<a href="/${x.target_type === "artist" ? "a" : "v"}/${x.target_slug}">${x.target_name || "deleted"}</a>` : x.target_name || "deleted"}</h2>
       <p><span class="badge badge-warn" data-reason="${x.reason}">${label(REPORT_REASONS, x.reason)}</span> <span class="muted">${label(REPORT_GLOSS, x.reason)}</span></p>
       <p class="muted small">Reported by <a href="/admin/members/${x.reporter_user_id}">${who}</a> · <time datetime="${x.created_at}">${stamp(x.created_at)}</time></p></div>

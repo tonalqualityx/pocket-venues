@@ -409,8 +409,36 @@ def main():
         for vp in VIEWPORTS:
             real_photo_upload(browser, vp)
         no_js_photo_upload(browser)
+        locked_preview_page(browser)
         browser.close()
     return finish()
+
+
+def locked_preview_page(browser):
+    """The 401 private preview page (plan section 5). The local server runs without PREVIEW_KEY, so the gate is off here:
+    ask the real gate for its answer in Node (a key set, no cookie) and check that exact page, at both widths, with axe."""
+    js = (
+        "import { gate } from './src/lib/gate.js';"
+        "const r = await gate(new Request('http://pv.test/'), { PREVIEW_KEY: 'smoke-preview-key' }, '/');"
+        "process.stdout.write(JSON.stringify({ status: r.status, html: await r.text() }));"
+    )
+    out = subprocess.run(["node", "--input-type=module", "-e", js], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    if out.returncode != 0:
+        fail(f"preview locked: could not render the gate page: {out.stderr[:300]}")
+        return
+    res = json.loads(out.stdout)
+    if res["status"] != 401:
+        fail(f"preview locked: the gate answered {res['status']}, expected 401")
+    for vp in VIEWPORTS:
+        ctx = browser.new_context(viewport=VIEWPORTS[vp], device_scale_factor=1, is_mobile=(vp == "390"), has_touch=(vp == "390"), reduced_motion="reduce")
+        pg = ctx.new_page()
+        pg.set_content(res["html"], wait_until="load")
+        if pg.locator("h1").inner_text().strip() != "This is a private preview.":
+            fail(f"preview locked @{vp}: the heading should read 'This is a private preview.'")
+        if pg.locator("nav, a").count():
+            fail(f"preview locked @{vp}: the page should have no navigation or links")
+        run_inplace_checks(pg, "preview locked", vp)
+        ctx.close()
 
 
 def tour_editor_steps(browser, states, vp, aid):
@@ -1457,7 +1485,7 @@ def browse_sheet(browser):
         go(pg, BASE + path)
         # summary line: one line, closed, opens the editor
         line = pg.locator("summary.searchsum-line")
-        if not line.is_visible() or not re.search(r"near Burlington, VT . 250 mi", line.inner_text()):
+        if not line.is_visible() or not re.search(r"near Burlington, VT\s*. 250 mi", line.inner_text()):
             fail(f"{kind}: search summary line missing or wrong: {line.inner_text() if line.count() else None}")
         if pg.is_visible("#near"):
             fail(f"{kind}: place editor should be folded away on a phone")
@@ -1601,7 +1629,7 @@ def browse_sheet(browser):
     if not pg.is_visible("details.filters .filters-body"):
         fail("desktop: the side form should be visible")
     line = pg.locator("summary.searchsum-line")
-    if not line.is_visible() or not re.search(r"near Burlington, VT . 250 mi", line.inner_text()):
+    if not line.is_visible() or not re.search(r"near Burlington, VT\s*. 250 mi", line.inner_text()):
         fail("desktop: the one-line search summary should show")
     if pg.is_visible("#near"):
         fail("desktop: the place editor should be folded under the summary line")

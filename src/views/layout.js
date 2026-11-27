@@ -189,14 +189,14 @@ export async function notFound(ctx, msg) {
     title: "Page not found",
     status: 404,
     noindex: true,
-    body: html`<section class="wrap narrow section"><h1 class="h1">We could not find that page</h1><p class="lead">${msg || "The link may be old, or the profile may be hidden."}</p><p><a class="btn btn-primary" href="/">Back to the front door</a> <a class="btn btn-ghost" href="/venues">Find a venue</a></p></section>`,
+    body: html`<section class="wrap narrow section"><h1 class="h1">We could not find that page</h1><p class="lead">${msg || "The link may be old, or the profile may be hidden."}</p><p class="page-actions"><a class="btn btn-primary" href="/">Back to the front door</a> <a class="btn btn-ghost" href="/venues">Find a venue</a></p></section>`,
   });
 }
 
 export async function forbidden(ctx, msg = "You do not have access to that.") {
-  return page(ctx, { title: "No access", status: 403, noindex: true, body: html`<section class="wrap narrow section"><h1 class="h1">No access</h1><p class="lead">${msg}</p><p><a class="btn btn-primary" href="/dashboard">Go to your dashboard</a></p></section>` });
+  return page(ctx, { title: "No access", status: 403, noindex: true, body: html`<section class="wrap narrow section"><h1 class="h1">No access</h1><p class="lead">${msg}</p><p class="page-actions"><a class="btn btn-primary" href="/dashboard">Go to your dashboard</a></p></section>` });
 }
 
 export async function errorPage(ctx, status, title, msg) {
-  return page(ctx, { title, status, noindex: true, body: html`<section class="wrap narrow section"><h1 class="h1">${title}</h1><p class="lead">${msg}</p><p><a class="btn btn-primary" href="/">Back to the front door</a></p></section>` });
+  return page(ctx, { title, status, noindex: true, body: html`<section class="wrap narrow section"><h1 class="h1">${title}</h1><p class="lead">${msg}</p><p class="page-actions"><a class="btn btn-primary" href="/">Back to the front door</a></p></section>` });
 }

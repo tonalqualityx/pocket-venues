@@ -27,10 +27,27 @@ Full detail in `docs/inventory.md` (as of 2026-11-25, before phase 1). In short:
 - Browse's chips are links built in `src/routes/browse.js`; the sheet script is `public/js/browse.js`; the sheet's count comes from `GET /api/count`, which runs the same filters as the pages. The map pill and any new filter join that chip row and that count. The query string is the shareable state: a new filter is one more parameter, never a required one.
 - A new profile starts with the account email as its private contact; the Contact tab changes it. A profile's public link never changes on rename.
 - The browser smoke points the local default place at Fairbanks, AK for one check and puts Burlington, VT back afterwards; a smoke run killed midway leaves Fairbanks until the next reset.
-- SPEC.md's short QA list (item 2) names only some of the empty states; the full list is in its Empty states bullet. README's deploy step 7 lists migrations only up to `0011`.
-- `/admin/invites` still shows "Allow inviting" for a suspended member; the server refuses it. Left for the final design review (3.3).
+- SPEC.md's short QA list (item 2) now names every empty state the smoke checks and points to `tests/empty-states.test.mjs` for the rest; README's deploy step 7 lists every migration, `0001` to `0012` (done in the design review, 3.3).
+- `/admin/invites` shows "Paused while suspended" and no toggle for a suspended member (done in the design review, 3.3).
 - Real email delivery on the preview is unproven; the admin test send is the way to prove it.
 - The repo has no GitHub remote yet (card "Put the Pocket Venues repo on GitHub (private)").
+
+**Phase 3 is built** up to the redeploy (2026-11-27): the browse map (`6ad4b44`, no migration), artist medium and its filter (`df34a6b`, migration `0012_medium.sql`) and the final design review (3.3, below). The redeploy card (3.4) applies `0005` to `0012` to the preview database.
+
+**What the final design review changed (card 3.3, 2026-11-27).** Every smoke screen was looked at at 1440 and 390 against design-patterns sections 2 to 4. Most of what was out of line came from one component's CSS reaching another, so the fixes are mostly scoping:
+- The phone tab bar's rules no longer reach the page tabs (browse, hellos, saved): page tabs are the same underlined tabs at every width, 16px, and the Hellos counts no longer cover their labels.
+- The admin member page's label list (`.member-facts`) no longer reaches the profile facts grid, so ROOM FOR, SOUND, PAY and AGES on venue pages and Good to know on artist pages sit label over value again.
+- The dashboard's Getting started list has its own class (`.next-steps`), so the home page's numbered How it works steps line up again, and a long step link wraps beside its icon. The profile chips sit 24px below the card.
+- An old rule that centered the hello composer's profile card is gone: the card lines up with the heading and form, with room under the heading, and the On tour tag is left off the compact card.
+- Rows with no link inside (your invites, admin invites, admin reports) have their own padding instead of touching the card edge.
+- Clay is the one action color: the pine buttons on venue screens (See alerts, View public page, Interested, Set up touring alerts, Save alerts, the alerts feed's empty state) and the marigold Post a tour buttons are clay `btn-primary` now. Marigold stays only as the passing through highlight: the home page's dusk band and the on-tour jump in an artist hero.
+- Labels and chips are at least 14px (uppercase labels, chips, badges, the On tour tag, swatch names; the number badges, the phone tab bar labels and the "to" line in a tour date block stay smaller on purpose), fractional label sizes snap to the scale, and every hover shade is a named token, so no raw color sits in a rule outside the placeholder tiles.
+- Phone fixes: the search summary shortens a long place and always shows the radius; a long button label wraps inside the screen (the admin member page was 481 px wide); the home page's three choices sit two above one; Account rows keep their arrow on the right; Notifications' Touring alerts heading matches Emails.
+- Spacing: room under every admin page title and above its section headings, under the tour editor's title, and above the buttons on the 404, no access and error pages. Saved's title is the same size as the other list pages.
+- Copy: the Passing through empty state no longer says new profiles are added every week.
+- `/admin/invites` hides Allow inviting for a suspended member (`tests/design-review.test.mjs`), and the 401 private preview page joined the browser and accessibility smoke.
+
+Left as built, on purpose: the profile editors and the hellos tabs scroll sideways on a phone when their tabs do not fit (the chip row pattern); the delete and suspend buttons stay dark red as the destructive action; venues are "spaces" in sentences and "Venues" in navigation, as before. Noted for later, not changed: towns close together overlap on the map at 250 miles, land outside the US is blank, and three demo artists with a medium other than music have music bios.
 
 ## 3. Every feature of the full app, with its source
 

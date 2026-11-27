@@ -169,7 +169,7 @@ export async function verifyPage(ctx) {
   const token = ctx.url.searchParams.get("token") || "";
   const email = await tokenEmail(ctx.env, token);
   if (!email) {
-    return page(ctx, { title: "Link expired", status: 400, noindex: true, body: html`<section class="wrap auth-wrap"><div class="auth-card"><h1 class="h2">That link did not work</h1><p>Sign-in links work once and expire after 15 minutes. Ask for a new one and use it right away.</p><p><a class="btn btn-primary" href="/signin">Get a new link</a></p></div></section>` });
+    return page(ctx, { title: "Link expired", status: 400, noindex: true, body: html`<section class="wrap auth-wrap"><div class="auth-card"><h1 class="h2">That link did not work</h1><p>Sign-in links work once and expire after 15 minutes. Ask for a new one and use it right away.</p><p class="page-actions"><a class="btn btn-primary" href="/signin">Get a new link</a></p></div></section>` });
   }
   return page(ctx, {
     title: "Finish signing in",

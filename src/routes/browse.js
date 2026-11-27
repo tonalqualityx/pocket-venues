@@ -89,7 +89,7 @@ function filtersShell(body, activeCount, clearHref, kind, total) {
 function searchSummary(kind, c, radius, missed, pill) {
   const word = kind === "venues" ? "Venues" : kind === "artists" ? "Artists" : "Passing through";
   return html`<details class="searchsum" open data-searchsum ${missed ? raw("data-keep-open") : ""}>
-    <summary class="searchsum-line"><span class="searchsum-text">${icon("pin")}${word} near ${placeLabel(c)} · ${radius} mi</span><span class="searchsum-edit">Change</span></summary>
+    <summary class="searchsum-line"><span class="searchsum-text">${icon("pin")}<span class="searchsum-place">${word} near ${placeLabel(c)}</span><span class="searchsum-radius"> · ${radius} mi</span></span><span class="searchsum-edit">Change</span></summary>
     ${pill}
   </details>`;
 }
@@ -167,7 +167,7 @@ function emptyFor(kind, ctx, c, radius, activeFilters = 0) {
   const path = `/${kind === "passing" ? "passing-through" : kind}`;
   const near = encodeURIComponent(placeLabel(c));
   const what = kind === "venues" ? "spaces" : kind === "artists" ? "artists" : "tours";
-  const more = "New profiles are added every week.";
+  const more = kind === "passing" ? "Artists post new tours as they plan them." : "New profiles are added every week.";
   let text;
   let action;
   if (w) {

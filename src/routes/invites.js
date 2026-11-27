@@ -73,7 +73,7 @@ async function invitesView(ctx, { values = {}, errors = {}, status = 200, fresh 
     ${rows.length
       ? html`<div class="hello-list">${rows.map((x) => {
           const st = inviteStatus(x);
-          return html`<article class="hello-row">
+          return html`<article class="hello-row hello-row-plain">
             <div class="hello-head"><h3 class="hello-name">${x.invitee_email || "No email"}</h3><p class="muted small">${statusBadge(st, x.joined_name)} Sent ${x.created_at.slice(0, 10)}${st === "waiting" ? ` · expires ${x.expires_at.slice(0, 10)}` : ""}</p></div>
             ${x.note ? html`<p class="small muted">Your note: ${x.note}</p>` : ""}
             ${st === "waiting" ? html`<div class="hello-actions"><form class="inline" method="post" action="/invites/${x.id}/withdraw">${csrfInput(ctx)}<button class="btn btn-ghost" type="submit">Withdraw</button></form></div>` : ""}

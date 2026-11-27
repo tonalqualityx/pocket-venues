@@ -47,7 +47,7 @@ src/routes/             one module per area (browse.js: the browse pages, quick 
 public/                 css, js (progressive enhancement; browse.js is the phone filter sheet and its live count, map.js the Map pill and the tap card on the map), self-hosted fonts (OFL.txt included)
 scripts/                dev-reset/start/stop, places-sql.py, demo-seed.mjs, us-outline.py (builds src/lib/us-outline.js from the Census state outlines)
 seed/                   generated SQL (places.sql, demo.sql)
-tests/                  node:test suites (index.js makes `node --test tests/` work on Node 24+; empty-states.test.mjs covers the empty states, the hello composer safety line and target card, and the report glosses; nav.test.mjs covers the signed-in tab bar and Me menu; trust-line.test.mjs covers the trust line, the Say hello bar and the dashboard checklist links; saved.test.mjs covers hearts, `POST /save` and `/saved`; medium.test.mjs covers the artist medium: saving, validation, the profile and card, the `/artists` filter and `/api/count`; map.test.mjs covers the browse map: projection, town counts, links, filters, hidden cases and the pill), browser/smoke.py (pages, tab bar, Me menus, the browse filter sheet at 390 px), fixtures/ (real images made by Chromium)
+tests/                  node:test suites (index.js makes `node --test tests/` work on Node 24+; empty-states.test.mjs covers the empty states, the hello composer safety line and target card, and the report glosses; nav.test.mjs covers the signed-in tab bar and Me menu; trust-line.test.mjs covers the trust line, the Say hello bar and the dashboard checklist links; saved.test.mjs covers hearts, `POST /save` and `/saved`; medium.test.mjs covers the artist medium: saving, validation, the profile and card, the `/artists` filter and `/api/count`; map.test.mjs covers the browse map: projection, town counts, links, filters, hidden cases and the pill; design-review.test.mjs holds the final design review's fixes, today the admin invites row of a suspended member), browser/smoke.py (every page in the plan's page list, the 401 private preview page included, plus the tab bar, Me menus and the browse filter sheet at 390 px), fixtures/ (real images made by Chromium)
 ```
 
 ## Deploy
@@ -66,7 +66,7 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 6. **Launch on a fresh database, never the preview one.** The preview D1 holds the demo seed, including the public demo invite code
    (`demo-invite-open-door-0001`) and its demo accounts. Create a new D1, apply the migrations there, and point `wrangler.jsonc` at it. Never run
    `demo-seed` or `scripts/remote-reset-demo.sh` against it. (As a backstop, invites from demo accounts are refused unless `DEMO_MODE` is `"true"`.)
-7. **Round 2 switches** (details below): apply migrations `0003_invites.sql`, `0004_settings.sql`, `0005_last_seen.sql`, `0006_suspend.sql`, `0007_reports_queue.sql`, `0008_hello_seen.sql`, `0009_notifications.sql`, `0010_saves.sql`, `0011_onboarding.sql` and `0012_medium.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
+7. **Every migration, in order** (step 2's `wrangler d1 migrations apply pocket-venues --remote` runs the ones a database has not had yet): `0001_init.sql`, `0002_hardening.sql`, `0003_invites.sql`, `0004_settings.sql`, `0005_last_seen.sql`, `0006_suspend.sql`, `0007_reports_queue.sql`, `0008_hello_seen.sql`, `0009_notifications.sql`, `0010_saves.sql`, `0011_onboarding.sql` and `0012_medium.sql`. All are additive. The plan (section 2) records the preview database at `0004`, so `0005` to `0012` are applied by the redeploy card. The design review (plan card 3.3) added none. Then the round 2 switches (details below): create the R2 bucket, and create a Turnstile widget and set its secret.
 
 ### Round 2 config
 
@@ -103,6 +103,8 @@ A new setting is one more entry in `SETTING_DEFS` in `src/lib/settings.js`; the 
 **Browse map.** `/venues`, `/artists` and `/passing-through` draw their results as town circles on an inline SVG of the US (plan 6.11a): the list's own results across every page, one circle per town at its `places` point, sized by count, each a link to a search near that town. Desktop shows the list left and the map right from 900 px; phones show the list with a floating Map pill that switches (`view=map` in the query string, so it works without JavaScript). The outline is data in the repo, `src/lib/us-outline.js`, built once by `python3 -I scripts/us-outline.py` from the Census file `cb_2024_us_state_20m.zip` (public domain; downloaded into `data/raw/` if it is missing). Run the script again only to change the outline; it uses the standard library only. No map library, no tiles. Details in SPEC.md under Browse / search, "Map". Tests: `tests/map.test.mjs` and the map checks in `tests/browser/smoke.py`.
 
 **Empty states.** Every list that can be empty says what happened, why and what to do next, with one button, on a sand band (`emptyState()` in `src/views/components.js`): browse results (a wider radius, then clearing filters, then adding your own profile), each hellos tab, the touring alerts feed, saved, the dashboard's tours, your invites, blocked people, the admin lists, a member's short lists on the admin member page and an artist profile's dates (a small band). The full list is in SPEC.md under "Empty states". Tests: `tests/empty-states.test.mjs` (also checks every `emptyState` call in `src/` has an action) and the empty-state checks in `tests/browser/smoke.py`.
+
+**Design review.** The final design review (plan card 3.3, 2026-11-27) checked every smoke screen at 1440 and 390 against design-patterns sections 2 to 4 and fixed what was out of line: CSS that leaked between components (the phone tab bar into the page tabs, the admin member list into the profile facts, the dashboard steps into the home page), padding on link-less rows, clay as the one action color, 14px as the smallest label, named tokens for every hover shade, and a handful of phone layouts. No migration and no new feature. The list is in `docs/full-app-plan.md` section 2 and the rules it set are in SPEC.md section 3. Tests: `tests/design-review.test.mjs` and the smoke.
 
 **Suspend and restore.** On a member's page, Suspend leads to a confirm page that needs a reason. A suspended member is signed out, cannot sign in (they are answered like an address with no account), and their profiles and tours are hidden everywhere until an admin presses Restore on the same page. Nothing is deleted. Restore leaves inviting paused. Every admin action, suspensions included, is listed on `/admin/log`.
 
@@ -145,7 +147,7 @@ for a visible profile or to its owner. Caps: 5 artist and 5 venue profiles per p
 - **Hellos:** one open hello per profile pair (also enforced by a unique index); a Not this time blocks the same pair for 30 days; 10 per user
   per rolling 24 hours, enforced atomically. Hellos are never deleted: withdraw sets `withdrawn`, which still counts toward the cap; deleting a
   profile closes its open hellos and keeps the rows. Sending needs a visible (live, not moderator-hidden) from-profile. Any visible profile can
-  say hello to any other visible profile owned by someone else. No email goes out for hellos (alerts digest only).
+  say hello to any other visible profile owned by someone else. A hello emails its recipient and an accept emails the sender (see "Email notices" below), each with its own switch on `/account/notifications`.
 - **Admin sign-in.** The admin link only shows in demo mode when `DEMO_SHOW_ADMIN_LINK=true`, which `.dev.vars` sets locally.
 - **Bandcamp** needs a numeric id for a real embed, which is not in a page URL. Page URLs render as a plain "Listen on Bandcamp" link;
   pasted `bandcamp.com/EmbeddedPlayer/album=...` URLs become click-to-load players. Seeded Spotify, YouTube and SoundCloud links are
@@ -168,7 +170,7 @@ for a visible profile or to its owner. Caps: 5 artist and 5 venue profiles per p
 - **Safety and FAQ copy** is written from `research/product-research.md` sections 3 to 5, as general information, not legal advice.
 - **Migrations.** `0001_init.sql` was edited in place to make profile, hello, tour, stop and image ids `AUTOINCREMENT` (a deleted profile's id must never be
   handed to a new one now that hellos and reports outlive profiles). The preview D1 holds demo seed data; a launch starts from a fresh D1 and migrations applied there, and local dev is reset with `scripts/dev-reset.sh`.
-- Not built (per SPEC): maps, reviews, chat, phone verification.
+- Not built (per SPEC and plan section 4): reviews, chat, phone verification, deleting an account. The map is built in house (see "Browse map"), with no map library or tiles.
 
 ## Demo data
 

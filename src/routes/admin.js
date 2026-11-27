@@ -161,7 +161,7 @@ export async function adminMember(ctx) {
   const body = html`<section class="wrap narrow section">
     ${adminNav(name)}
     <h1 class="h1">${name}</h1>
-    <dl class="facts">
+    <dl class="member-facts">
       <div><dt>Email</dt><dd>${u.email}</dd></div>
       <div><dt>Status</dt><dd>${statusOf(u)}</dd></div>
       ${u.suspended_at ? html`<div><dt>Suspended</dt><dd>${stamp(u.suspended_at)} by ${u.susp_name || u.susp_email || "a removed account"}</dd></div><div><dt>Reason</dt><dd class="pre-wrap">${u.suspended_reason}</dd></div>` : ""}
@@ -335,7 +335,7 @@ export async function adminInvites(ctx) {
        FROM invites i JOIN users a ON a.id = i.inviter_user_id LEFT JOIN users j ON j.id = i.used_by_user_id ORDER BY i.id DESC LIMIT 60`
     ).all(),
     db.prepare(
-      `SELECT u.id, u.email, u.display_name, u.can_invite, u.is_admin, u.is_demo, b.display_name AS by_name, b.email AS by_email,
+      `SELECT u.id, u.email, u.display_name, u.can_invite, u.is_admin, u.is_demo, u.suspended_at, b.display_name AS by_name, b.email AS by_email,
          (SELECT COUNT(*) FROM invites WHERE inviter_user_id = u.id AND revoked_at IS NULL) AS sent
        FROM users u LEFT JOIN users b ON b.id = u.invited_by ORDER BY u.id LIMIT 200`
     ).all(),
@@ -348,7 +348,7 @@ export async function adminInvites(ctx) {
     ${inv.results.length
       ? html`<div class="hello-list">${inv.results.map((x) => {
           const st = inviteStatus(x);
-          return html`<article class="hello-row">
+          return html`<article class="hello-row hello-row-plain">
             <div class="hello-head"><h3 class="hello-name">${x.inviter_name || x.inviter_email} invited ${x.invitee_email || "no email"}</h3>
               <p class="muted small">${st}${st === "joined" ? html` as ${x.joined_name || x.joined_email || "a new member"}` : ""} · ${x.created_at.slice(0, 10)}</p></div>
             ${st === "waiting" ? html`<div class="hello-actions"><form class="inline" method="post" action="/admin/invites/${x.id}/revoke">${csrfInput(ctx)}<button class="btn btn-ghost" type="submit">Withdraw</button></form></div>` : ""}
@@ -363,7 +363,9 @@ export async function adminInvites(ctx) {
         <th scope="row">${u.display_name || u.email}${u.is_admin ? " (admin)" : ""}</th>
         <td>${u.by_name || u.by_email || "Founder"}</td>
         <td>${u.sent}</td>
-        <td><form class="inline" method="post" action="/admin/users/${u.id}/can-invite">${csrfInput(ctx)}<input type="hidden" name="value" value="${u.can_invite ? "0" : "1"}"><button class="btn btn-ghost" type="submit">${u.can_invite ? "Pause inviting" : "Allow inviting"}</button></form></td>
+        <td>${u.suspended_at
+          ? html`<span class="muted">Paused while suspended</span>`
+          : html`<form class="inline" method="post" action="/admin/users/${u.id}/can-invite">${csrfInput(ctx)}<input type="hidden" name="value" value="${u.can_invite ? "0" : "1"}"><button class="btn btn-ghost" type="submit">${u.can_invite ? "Pause inviting" : "Allow inviting"}</button></form>`}</td>
         <td>${u.is_admin ? "" : html`<form class="inline" method="post" action="/admin/users/${u.id}/pause-tree">${csrfInput(ctx)}<button class="btn btn-ghost" type="submit">Pause inviting for this member and everyone they invited</button></form>`}</td>
       </tr>`)}</tbody>
     </table></div>
