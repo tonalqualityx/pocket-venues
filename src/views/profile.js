@@ -44,6 +44,7 @@ const secHead = (heading, ...links) => (links.length ? html`<div class="sec-head
 
 function ownerBanner(row, type, ctx) {
   const hidden = row.status !== "active" || row.admin_hidden;
+  if (row.status === "draft" && !row.admin_hidden) return html`<div class="owner-banner"><div class="wrap"><p>This profile is a draft. Only you can see it. <a href="/welcome/${type}/${row.id}/preview">Finish and publish</a></p></div></div>`;
   return html`<div class="owner-banner"><div class="wrap"><p>${hidden ? (row.admin_hidden ? "A moderator hid this profile. Only you can see it." : "This profile is hidden. Only you can see it.") : "This is your profile as others see it."} <a href="/dashboard/${type}s/${row.id}/edit">Edit</a></p></div></div>`;
 }
 

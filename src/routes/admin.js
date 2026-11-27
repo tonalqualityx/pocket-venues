@@ -78,7 +78,7 @@ export async function adminMembers(ctx) {
   const rows = (
     await ctx.env.DB.prepare(
       `SELECT u.id, u.email, u.display_name, u.created_at, u.last_seen_at, u.is_admin, u.can_invite, u.suspended_at,
-         (SELECT COUNT(*) FROM artists WHERE user_id = u.id) + (SELECT COUNT(*) FROM venues WHERE user_id = u.id) AS profiles,
+         (SELECT COUNT(*) FROM artists WHERE user_id = u.id AND status != 'draft') + (SELECT COUNT(*) FROM venues WHERE user_id = u.id AND status != 'draft') AS profiles,
          b.display_name AS by_name, b.email AS by_email
        FROM users u LEFT JOIN users b ON b.id = u.invited_by WHERE ${cond} ORDER BY u.id LIMIT ? OFFSET ?`
     ).bind(...binds, MEMBERS_PER_PAGE, (cur - 1) * MEMBERS_PER_PAGE).all()
@@ -140,8 +140,9 @@ export async function adminMember(ctx) {
   if (!u) return notFound(ctx);
   const [invitees, artists, venues, filedBy, against] = await Promise.all([
     db.prepare(`SELECT id, email, display_name FROM users WHERE invited_by = ? ORDER BY id LIMIT 100`).bind(id).all(),
-    db.prepare(`SELECT id, name, slug, status, admin_hidden FROM artists WHERE user_id = ? ORDER BY id`).bind(id).all(),
-    db.prepare(`SELECT id, name, slug, status, admin_hidden FROM venues WHERE user_id = ? ORDER BY id`).bind(id).all(),
+    // Drafts are seen by their owner alone (plan 6.10), so they are left out here until published.
+    db.prepare(`SELECT id, name, slug, status, admin_hidden FROM artists WHERE user_id = ? AND status != 'draft' ORDER BY id`).bind(id).all(),
+    db.prepare(`SELECT id, name, slug, status, admin_hidden FROM venues WHERE user_id = ? AND status != 'draft' ORDER BY id`).bind(id).all(),
     db.prepare(`SELECT id, target_type, reason, created_at, resolved_at FROM reports WHERE reporter_user_id = ? ORDER BY id DESC LIMIT 50`).bind(id).all(),
     db.prepare(
       `SELECT r.id, r.target_type, r.reason, r.created_at, r.resolved_at, u.email AS reporter_email FROM reports r JOIN users u ON u.id = r.reporter_user_id

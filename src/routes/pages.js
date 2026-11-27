@@ -1,4 +1,5 @@
 import { html, raw } from "../lib/html.js";
+import { SAFETY_HOST, SAFETY_PLAY } from "../lib/safety.js";
 import { redirect } from "../lib/http.js";
 import { page } from "../views/layout.js";
 import { icon } from "../views/components.js";
@@ -39,24 +40,10 @@ export async function safetyPage(ctx) {
       <p class="lead">Most house concerts are warm and uneventful. A few habits keep them that way. This is general information, not legal advice.</p>
       <div class="safety-grid">
         <section class="rail-card" aria-labelledby="sh"><h2 class="h3" id="sh">${icon("home")}If you host</h2>
-          <ul class="bullets">
-            <li><strong>Talk first.</strong> Say hello in the app, then trade a few messages or a short call before you share anything else.</li>
-            <li><strong>Hold your address back.</strong> Share it only after you have talked and feel comfortable. Pocket Venues never shows it.</li>
-            <li><strong>Meet in public first</strong> if you can, or have a friend there the first time.</li>
-            <li><strong>Ask for a video or a reference.</strong> A real artist will not mind.</li>
-            <li><strong>Be clear about the plan.</strong> Who comes, how long, where people park, and whether anyone is staying over.</li>
-            <li><strong>Trust your gut.</strong> You never owe anyone a yes. Not this time is a full answer.</li>
-          </ul>
+          <ul class="bullets">${SAFETY_HOST.map(([b, t]) => html`<li><strong>${b}</strong> ${t}</li>`)}</ul>
         </section>
         <section class="rail-card" aria-labelledby="sa"><h2 class="h3" id="sa">${icon("music")}If you play</h2>
-          <ul class="bullets">
-            <li><strong>Tell someone where you are going.</strong> Share the address and the time with a friend before you head out.</li>
-            <li><strong>Never pay to play.</strong> Hosts do not charge artists. If someone asks for money up front, walk away and report it.</li>
-            <li><strong>Confirm in writing.</strong> Date, time, pay, what you need, and whether there is a place to stay.</li>
-            <li><strong>Be careful with lodging.</strong> If you will sleep over, agree on it plainly and ahead of time. Have a backup.</li>
-            <li><strong>Check the room.</strong> Look up the host, ask who else will be there, and keep your own transport.</li>
-            <li><strong>Leave if it feels wrong.</strong> The show can wait. You cannot.</li>
-          </ul>
+          <ul class="bullets">${SAFETY_PLAY.map(([b, t]) => html`<li><strong>${b}</strong> ${t}</li>`)}</ul>
         </section>
       </div>
       <h2 class="h3">How Pocket Venues protects you</h2>

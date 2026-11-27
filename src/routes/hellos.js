@@ -109,7 +109,7 @@ export async function helloSend(ctx) {
   const dt = f.date("date_to");
   if (df && dt && dt < df) f.fail("date_to", "The latest date is before the earliest date.");
   if (!sender) f.fail("from", "Pick one of your own profiles to say hello from.");
-  else if (!isVisible(sender.row)) f.fail("from", "That profile is hidden, so it cannot say hello. Make it live first, or pick another.");
+  else if (!isVisible(sender.row)) f.fail("from", sender.row.status === "draft" ? "That profile is a draft, so it cannot say hello. Publish it first, or pick another." : "That profile is hidden, so it cannot say hello. Make it live first, or pick another.");
   const alertId = idParam(f.get("alert"));
   const values = { ...f.values, from: fromKey, alert: alertId || "" };
   if (!f.ok) return composer(ctx, { t, mine: mine.length ? mine : everyone, values, errors: f.errors, status: 422 });

@@ -243,9 +243,20 @@ Visitors who are not signed in see the header and phone menu exactly as before (
 - **Visibility.** Saving needs the same conditions as browse: `status = 'active'` and `admin_hidden = 0` (a moderator hide is 1, a suspended owner 2). A profile that fails them answers 404 and is never named. `/saved` joins back to the profiles with the same conditions, so a saved profile that is hidden, a draft or owned by a suspended member drops out and returns if shown again; its row is kept. Blocks are not applied, as in browse.
 - **`/saved`.** `requireUser`: signed out redirects to `/signin?next=`. Two tabs, Artists and Spaces (`?tab=artists|spaces`, default and unknown value artists), each with a count of visible saves, listing the browse cards (with pressed hearts) newest save first, 24 per page. An empty tab says "No saved artists yet" or "No saved spaces yet" with one link to browse. `noindex`. Tests: `tests/saved.test.mjs`; the smoke saves an artist and a space through the real hearts at 1440 and 390, checks `/saved` and the bar heart with axe, and the no-JS path.
 
+### Onboarding (plan 6.10; `src/routes/onboarding.js`, `src/views/onboarding.js`, migration `0011_onboarding.sql`)
+- **Welcome.** `/welcome` asks the display name (2 to 60 characters), "What brings you here?" as a radio list of three cards (**I play**, **I host**, **Both**, stored in `users.role_pref`) and the 18+ checkbox (required). It is open until the member is onboarded, then redirects to `/dashboard`; a Both member whose artist profile is live and who has no space yet can still open it (Back from the first venue step), and Continue then goes to `/welcome/venue`, never to a second artist profile. `POST /welcome` (`mutation()` without the 18+ check, so it can set it) goes to `/welcome/artist` (I play, Both) or `/welcome/venue` (I host).
+- **One question per screen.** A centered card with progress dots ("Step N of 7": About you, then six steps; the current dot has `aria-current="step"`), Back on the left and Continue on the right. **Artist:** name and town; genres as tap-to-pick chips (1 to 5); one track link or Skip; a photo or Skip ("we will make you a placeholder"); a preview of the search card; the safety step. **Venue:** name and town; type and capacity; sound and what you offer; a photo or Skip; the preview; the safety step. The fields are the editor's components (`placeField`, `choiceGroup`, `selectField`, `photoEdit`, the cards) with the editor's rules (town must resolve, genres 1 to 5, the track through `parseEmbed`, photos through `saveImage`).
+- **URLs.** `GET|POST /welcome/{artist|venue}` is the name step; the POST makes the profile as a **draft** (the 5 per kind cap and the atomic insert apply; every other column takes the editor's defaults and the contact value starts as the account email) and goes to the next step. `GET /welcome/{artist|venue}` with a draft already there resumes it. `GET|POST /welcome/{artist|venue}/:id/{step}` (artist steps `name genres track photo preview safety`, venue `name space sound photo preview safety`): each POST saves only its own columns on the draft and goes to the next step. Ownership is in the SQL (404 for anyone else, an unknown kind or step, and a POST to `preview`); a profile that is no longer a draft redirects to its dashboard panel. Every POST goes through `mutation()`.
+- **Draft.** `artists.status` and `venues.status` take a third value, `draft`. Every public query already lists only `status = 'active'` and `admin_hidden = 0`, so a draft is seen by its owner alone: public pages, browse and search, `/api/count`, passing through, tour pages, touring alerts (as artist or venue), the digest, hellos (to or from) and Saved all leave it out, and its photo is served only to the owner. The admin member pages leave drafts out of the profile list and the profile count until they are published. The owner's own page and dashboard say "draft"; the dashboard's show or hide button becomes "Finish and publish", the hide route sends a draft to the safety step instead of publishing it, and the editor's Basics tab shows a note in place of the visibility choice and never publishes a draft.
+- **Safety step.** Four lines from `/safety` (the lists live in `src/lib/safety.js`, which `/safety` renders too; artists get the "If you play" lines, venues the "If you host" lines), a link to the whole guide, and the checkbox "I have read these and will keep them in mind". **Publish and continue** without it is a 422 and publishes nothing. With it the draft becomes `active` (`WHERE status = 'draft'`), alerts are recomputed and `users.onboarded_at` is set once. An artist with no genre is sent back to the genres step.
+- **Both.** After the artist profile publishes, a Both member goes to `/welcome/venue?notice=artist_live` ("Your artist profile is live. Now tell us about your space.") unless they already have a venue.
+- **You're in.** `/welcome/done` names what is live and offers three next things: Look around (`/venues`, or `/artists` for a host only), Invite someone (`/invites`) and Set up alerts (the venue's Touring alerts tab, or `/account/notifications` for an artist only), then a link to the dashboard.
+- **Onboarded.** `users.onboarded_at` is set by the first publish, or by making a profile in the full editor. Signing in goes to `/welcome` until it is set. Migration `0011_onboarding.sql` adds the column and marks every member who had already confirmed 18+ as onboarded. The full editor (`/dashboard/artists/new`, `/dashboard/venues/new`) still makes live profiles for members adding another one.
+- Tests: `tests/onboarding.test.mjs` (every step, Back, Continue and Skip, errors, ownership, the Both path, a draft never public, in search, in alerts, in a hello or in a digest, and the migration); the smoke walks every step of both paths with axe at 1440 and 390.
+
 ### Pages
 `/` home · `/artists` · `/venues` · `/a/:slug` · `/v/:slug` · `/passing-through` · `/t/:id` tour ·
-`/signin` · `/auth/verify?token=` · `/welcome` (first sign-in: 18+ and display name) ·
+`/signin` · `/auth/verify?token=` · `/welcome` (first sign-in: name, role and 18+) · `/welcome/{artist|venue}` · `/welcome/{artist|venue}/:id/{step}` · `/welcome/done` ·
 `/dashboard` · `/dashboard/artists/new|:id/edit` · `/dashboard/venues/new|:id/edit` ·
 `/dashboard/tours/new?artist=|:id/edit` (`?step=route|dates|needs`) · `/dashboard/alerts` · `/dashboard/hellos` (`?tab=waiting|accepted|sent|closed`) · `/dashboard/hellos/:id` ·
 `/hello/new?to=<a|v>:<slug>&from=` · `/saved` (`?tab=artists|spaces`) · `POST /save` · `/safety` · `/faq` · `/about` ·
@@ -294,8 +305,8 @@ section 4.
 Deviations (prototype scope, deliberate):
 - No map in v1 (no map library or tile provider). "Show map" is omitted, not stubbed.
 - Saved and hearts are built (see Saved). No reviews. No chat threads (hellos only, see contact section).
-- Onboarding: step 0 role choice (Play / Host / Both) at /welcome, then ONE sectioned form per
-  profile with a live card preview beside it (desktop) / below it (mobile), not one question per screen.
+- Onboarding follows design-patterns section 3 since plan 6.10: the role choice at /welcome, then one
+  question per screen with a preview at the end and a safety step (see Onboarding above).
 - Profile switcher in the dashboard = visible avatar chips + "Add profile", per the doc.
 
 Copy voice: plain, warm, short sentences, no hype, no em dashes or en dashes anywhere in UI copy
@@ -325,7 +336,7 @@ wrangler.jsonc            name pocket-venues, main src/index.js, assets ./public
                           triggers.crons ["0 13 * * *"], vars DEMO_MODE/SITE_URL/FROM_EMAIL/FROM_NAME,
                           observability on, compatibility_date 2026-09-08 + nodejs_compat
                           (match ~/Documents/scp-feedback/wrangler.jsonc conventions).
-migrations/0001_init.sql  schema (D1 migrations dir; 0010_saves.sql adds `saves`)
+migrations/0001_init.sql  schema (D1 migrations dir; 0010_saves.sql adds `saves`, 0011_onboarding.sql adds `users.onboarded_at`)
 scripts/build-places.py   (exists) -> data/places.csv
 scripts/places-sql.py     data/places.csv -> seed/places.sql (multi-row INSERTs, batches of 500)
 seed/demo.sql             fictional demo users/profiles/tours (generated by scripts/demo-seed.mjs

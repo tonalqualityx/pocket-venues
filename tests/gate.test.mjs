@@ -86,7 +86,7 @@ describe("preview server (gate on)", () => {
     execFileSync("wrangler", [...WR, "d1", "migrations", "apply", "pocket-venues", "--local", "--persist-to", STATE], { stdio: "ignore" });
     // an admin account, so the demo sign-in link can be checked for admins and non-admins alike
     execFileSync("wrangler", [...WR, "d1", "execute", "pocket-venues", "--local", "--persist-to", STATE, "--command",
-      "INSERT OR IGNORE INTO users (email, display_name, is_admin, adult_confirmed_at, verified_at, created_at) VALUES ('admin@gate.test', 'Gate Admin', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')"], { stdio: "ignore" });
+      "INSERT OR IGNORE INTO users (email, display_name, is_admin, adult_confirmed_at, onboarded_at, verified_at, created_at) VALUES ('admin@gate.test', 'Gate Admin', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')"], { stdio: "ignore" });
     const out = openSync(logPath, "w");
     // detached: the child leads its own process group, so stopping it never touches anything else
     child = spawn("wrangler", [...WR, "dev", "--compatibility-date", "2026-07-08", "--port", String(PORT), "--ip", "127.0.0.1", "--persist-to", STATE,

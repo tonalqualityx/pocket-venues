@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { BASE, Client, newUser, rnd, sql, demoUser } from "./helpers.mjs";
+import { BASE, Client, newUser, rnd, sql, demoUser, createArtist } from "./helpers.mjs";
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
@@ -49,7 +49,7 @@ test("magic link flow: link shown in demo mode, confirm step, session, sign out"
   assert.match(no18.text, /18 and older/);
   const ok = await c.post("/welcome", { display_name: "Flow Tester", role: "play", adult: "1" });
   assert.equal(ok.status, 303);
-  assert.equal(ok.location, "/dashboard/artists/new");
+  assert.equal(ok.location, "/welcome/artist", "the welcome step leads into the artist steps");
   const dash = await c.get("/dashboard");
   assert.equal(dash.status, 200);
   assert.match(dash.text, /Hi Flow/);
@@ -114,6 +114,7 @@ test("next is only followed for same-site paths", async () => {
   // Finish onboarding first so next is honored.
   await c.signIn(email);
   await c.post("/welcome", { display_name: "Next Tester", role: "play", adult: "1" });
+  await createArtist(c); // a member with a live profile is past onboarding
   await c.post("/signout");
   const c2 = new Client();
   const { link } = await c2.requestLink(email, { next: "https://evil.example/steal" });

@@ -32,7 +32,7 @@ export function venueChecklist(v) {
   ];
 }
 
-const statusBadge = (row) => (row.admin_hidden ? html`<span class="badge badge-warn">Hidden by a moderator</span>` : row.status === "active" ? html`<span class="badge badge-live">Live</span>` : html`<span class="badge badge-muted">Hidden</span>`);
+const statusBadge = (row) => (row.admin_hidden ? html`<span class="badge badge-warn">Hidden by a moderator</span>` : row.status === "draft" ? html`<span class="badge badge-muted">Draft, only you can see it</span>` : row.status === "active" ? html`<span class="badge badge-live">Live</span>` : html`<span class="badge badge-muted">Hidden</span>`);
 
 function checklist(items) {
   const n = items.filter((i) => i.done).length;
@@ -41,6 +41,8 @@ function checklist(items) {
 }
 
 function hideForm(ctx, kind, row) {
+  // A draft is published by the onboarding safety step, so it gets a link there instead of a show or hide button.
+  if (row.status === "draft") return html`<a class="btn btn-ghost" href="/welcome/${kind}/${row.id}/preview">Finish and publish</a>`;
   const next = row.status === "active" ? "hidden" : "active";
   return html`<form class="inline" method="post" action="/dashboard/${kind}s/${row.id}/hide">${csrfInput(ctx)}<input type="hidden" name="status" value="${next}"><button class="btn btn-ghost" type="submit">${next === "hidden" ? "Hide from search" : "Show in search"}</button></form>`;
 }

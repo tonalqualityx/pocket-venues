@@ -13,11 +13,16 @@ import { artistEditor, venueEditor, artistValuesFromRow, venueValuesFromRow, art
 import { ARTIST_TABS, VENUE_TABS, hasTab, tabUrl } from "../lib/tabs.js";
 import { mutation, requireUser, saveImage, deleteImage, uniqueSlug, idParam, halt } from "./util.js";
 
+/** Mark the member onboarded, once: signing in then goes to the dashboard instead of /welcome. */
+export async function markOnboarded(env, userId) {
+  await env.DB.prepare(`UPDATE users SET onboarded_at = COALESCE(onboarded_at, ?) WHERE id = ?`).bind(nowIso(), userId).run();
+}
+
 export const PROFILE_CAP = 5; // artist profiles and venue profiles, each, per user
 
-const capMessage = (kind) => `You can have up to ${PROFILE_CAP} ${kind} profiles. Hide or delete one you no longer use to make room.`;
+export const capMessage = (kind) => `You can have up to ${PROFILE_CAP} ${kind} profiles. Hide or delete one you no longer use to make room.`;
 
-async function atCap(env, table, userId) {
+export async function atCap(env, table, userId) {
   const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`).bind(userId).first();
   return (r?.n || 0) >= PROFILE_CAP;
 }
@@ -57,7 +62,7 @@ export async function tourViewPage(ctx) {
 // Each tab has one reader. It validates only its own fields and returns only its own columns, so saving a tab can never touch
 // another tab's data. Column names are fixed in this file (never from a request), so building the UPDATE from them is safe.
 
-const ARTIST_READ = {
+export const ARTIST_READ = {
   async basics(ctx, f) {
     const name = f.text("name", { label: "your name", min: 2, max: 80, required: true });
     const placeText = f.text("place", { label: "a home town", required: true, max: 100 });
@@ -92,7 +97,7 @@ const ARTIST_READ = {
   },
 };
 
-const VENUE_READ = {
+export const VENUE_READ = {
   async basics(ctx, f) {
     const name = f.text("name", { label: "the name of your space", min: 2, max: 80, required: true });
     const placeText = f.text("place", { label: "a town", required: true, max: 100 });
@@ -159,7 +164,7 @@ async function readTabs(ctx, form, readers, tabs) {
 }
 
 /** The columns a tab gets on a brand-new profile when its form was not part of the request. */
-async function defaultCols(ctx, readers, tab, defaults) {
+export async function defaultCols(ctx, readers, tab, defaults) {
   const fd = new FormData();
   for (const [k, v] of Object.entries(defaults)) {
     if (Array.isArray(v)) v.forEach((x) => fd.append(k, x));
@@ -169,14 +174,14 @@ async function defaultCols(ctx, readers, tab, defaults) {
   return readers[tab](ctx, new Fields(fd));
 }
 
-async function updateCols(ctx, table, id, cols) {
+export async function updateCols(ctx, table, id, cols) {
   const keys = Object.keys(cols);
   await ctx.env.DB.prepare(`UPDATE ${table} SET ${keys.map((k) => `${k}=?`).join(", ")}, updated_at=? WHERE id = ? AND user_id = ?`)
     .bind(...keys.map((k) => cols[k]), nowIso(), id, ctx.user.id).run();
 }
 
 /** Insert a profile from its columns. One statement checks the cap and inserts, so parallel requests cannot slip past it. */
-async function insertProfile(ctx, table, slug, cols) {
+export async function insertProfile(ctx, table, slug, cols) {
   const keys = ["user_id", "slug", ...Object.keys(cols), "created_at", "updated_at"];
   const now = nowIso();
   return ctx.env.DB.prepare(`INSERT INTO ${table} (${keys.join(", ")}) SELECT ${keys.map(() => "?").join(",")} WHERE (SELECT COUNT(*) FROM ${table} WHERE user_id = ?) < ?`)
@@ -184,7 +189,7 @@ async function insertProfile(ctx, table, slug, cols) {
 }
 
 /** The photo part of the Basics tab. Returns {error}, or {imageId, oldImage} when the photo changes, or {}. */
-async function readPhoto(ctx, form, row) {
+export async function readPhoto(ctx, form, row) {
   const img = await saveImage(ctx.env, ctx.user.id, form.get("photo"));
   if (img.error) return { error: img.error };
   if (img.imageId) return { imageId: img.imageId, oldImage: row?.image_id || null };
@@ -220,6 +225,7 @@ export async function artistCreate(ctx) {
     await deleteImage(ctx.env, imageId);
     return artistEditor(ctx, { row: null, values: f.values, errors: { limit: capMessage("artist") }, then });
   }
+  await markOnboarded(ctx.env, ctx.user.id); // a member who makes a live profile in the full editor is past onboarding too
   if (then === "venue") return redirect("/dashboard/venues/new?notice=created");
   return redirect(`${tabUrl("artist", res.meta.last_row_id, "music")}&notice=created`);
 }
@@ -254,6 +260,7 @@ async function saveArtist(ctx, tab) {
     else if ("imageId" in ph) (cols.image_id = ph.imageId), (oldImage = ph.oldImage);
   }
   if (!f.ok) return artistEditor(ctx, { row: a, values: { ...artistValuesFromRow(a), ...f.values }, errors: f.errors, tab: failTab || (f.errors.photo ? "basics" : tabs[0]) });
+  if (a.status === "draft") delete cols.status; // only the onboarding safety step publishes a draft
   await updateCols(ctx, "artists", a.id, cols);
   if (oldImage) await deleteImage(ctx.env, oldImage);
   await computeAlerts(ctx.env, { artistId: a.id });
@@ -283,6 +290,7 @@ export async function artistHide(ctx) {
   const id = idParam(ctx.params.id);
   const a = id && (await ownedArtist(ctx.env, id, ctx.user.id));
   if (!a) return notFound(ctx);
+  if (a.status === "draft") return redirect(`/welcome/artist/${a.id}/safety`); // a draft is published by the safety step, never here
   const status = form.get("status") === "active" ? "active" : "hidden";
   await ctx.env.DB.prepare(`UPDATE artists SET status = ?, updated_at = ? WHERE id = ? AND user_id = ?`).bind(status, nowIso(), a.id, ctx.user.id).run();
   await computeAlerts(ctx.env, { artistId: a.id });
@@ -316,6 +324,7 @@ export async function venueCreate(ctx) {
     return venueEditor(ctx, { row: null, values: f.values, errors: { limit: capMessage("venue") } });
   }
   const vid = res.meta.last_row_id;
+  await markOnboarded(ctx.env, ctx.user.id);
   if (cols.alerts_on) await computeAlerts(ctx.env, { venueId: vid });
   return redirect(`${tabUrl("venue", vid, "space")}&notice=created`);
 }
@@ -349,6 +358,7 @@ async function saveVenue(ctx, tab) {
     else if ("imageId" in ph) (cols.image_id = ph.imageId), (oldImage = ph.oldImage);
   }
   if (!f.ok) return venueEditor(ctx, { row: v, values: { ...venueValuesFromRow(v), ...f.values }, errors: f.errors, tab: failTab || (f.errors.photo ? "basics" : tabs[0]) });
+  if (v.status === "draft") delete cols.status; // only the onboarding safety step publishes a draft
   await updateCols(ctx, "venues", v.id, cols);
   if (oldImage) await deleteImage(ctx.env, oldImage);
   // Recompute whatever changed: alerts toggled, place, radius, genre filter, pause or visibility.
@@ -377,6 +387,7 @@ export async function venueHide(ctx) {
   const id = idParam(ctx.params.id);
   const v = id && (await ownedVenue(ctx.env, id, ctx.user.id));
   if (!v) return notFound(ctx);
+  if (v.status === "draft") return redirect(`/welcome/venue/${v.id}/safety`); // a draft is published by the safety step, never here
   const status = form.get("status") === "active" ? "active" : "hidden";
   await ctx.env.DB.prepare(`UPDATE venues SET status = ?, updated_at = ? WHERE id = ? AND user_id = ?`).bind(status, nowIso(), v.id, ctx.user.id).run();
   await computeAlerts(ctx.env, { venueId: v.id });

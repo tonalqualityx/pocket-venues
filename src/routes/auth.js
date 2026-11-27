@@ -1,13 +1,12 @@
-import { html, raw } from "../lib/html.js";
+import { html } from "../lib/html.js";
 import { redirect } from "../lib/http.js";
 import { createLoginLink, signinAllowed, spendLoginToken, tokenEmail, upsertUserOnLogin, startSession, endSession, clearSessionCookie, safeNext, EMAIL_RE } from "../lib/auth.js";
 import { inviteOnly, findValidInvite, claimInviteAndCreateUser } from "../lib/invites.js";
 import { verifyTurnstile, TURNSTILE_FAIL_MESSAGE } from "../lib/turnstile.js";
-import { nowIso } from "../lib/dates.js";
 import { Fields } from "../lib/validate.js";
 import { page, errorPage } from "../views/layout.js";
-import { textField, checkField, choiceGroup, errorSummary, csrfInput, icon, turnstileWidget } from "../views/components.js";
-import { mutation, halt } from "./util.js";
+import { textField, turnstileWidget } from "../views/components.js";
+import { mutation } from "./util.js";
 
 const MIN_FILL = 2;
 
@@ -36,7 +35,7 @@ function signinForm(ctx, { email = "", next = "", error = "", invite = "" } = {}
 }
 
 export async function signinPage(ctx) {
-  if (ctx.user) return redirect(ctx.user.adult_confirmed_at ? "/dashboard" : "/welcome");
+  if (ctx.user) return redirect(ctx.user.onboarded_at ? "/dashboard" : "/welcome");
   const next = safeNext(ctx.url.searchParams.get("next")) || "";
   return page(ctx, {
     title: "Sign in",
@@ -202,7 +201,8 @@ export async function verifyPost(ctx) {
     user = await upsertUserOnLogin(ctx.env, spent.email);
   }
   const { cookie } = await startSession(ctx.env, user.id);
-  const dest = user.adult_confirmed_at ? safeNext(spent.next) || "/dashboard" : "/welcome";
+  // Until a member has published a profile, signing in returns them to /welcome, which resumes the steps.
+  const dest = user.onboarded_at ? safeNext(spent.next) || "/dashboard" : "/welcome";
   return redirect(dest, { cookies: [cookie] });
 }
 
@@ -216,44 +216,4 @@ export async function signoutPost(ctx) {
   return redirect("/?notice=signedout", { cookies: [clearSessionCookie()] });
 }
 
-// ---- welcome (first sign-in) ----
-export async function welcomePage(ctx) {
-  if (!ctx.user) halt(redirect("/signin?next=/welcome"));
-  if (ctx.user.adult_confirmed_at) return redirect("/dashboard");
-  return welcomeView(ctx, {}, {});
-}
-
-function welcomeView(ctx, values, errors) {
-  return page(ctx, {
-    title: "Welcome",
-    noindex: true,
-    status: Object.keys(errors).length ? 422 : 200,
-    body: html`<section class="wrap auth-wrap"><div class="auth-card auth-wide">
-      <h1 class="h2">Welcome. Let us get you set up</h1>
-      <p class="muted">Two quick things, then you can build a profile.</p>
-      <form class="stack" method="post" action="/welcome" novalidate>
-        ${csrfInput(ctx)}
-        ${errorSummary(errors)}
-        ${textField({ name: "display_name", label: "What should people call you?", value: values.display_name || ctx.user.display_name || "", autocomplete: "name", required: true, error: errors.display_name, hint: "Your first name is fine. Hosts show up as Hosted by and your first name." })}
-        ${choiceGroup({ name: "role", legend: "What brings you here?", options: { play: "I play music", host: "I have a room to host", both: "Both" }, value: values.role || "play", error: errors.role })}
-        ${checkField({ name: "adult", label: "I am 18 or older", checked: values.adult })}
-        ${errors.adult ? html`<p class="error">${icon("flag")}<span>${errors.adult}</span></p>` : ""}
-        <button class="btn btn-primary" type="submit">Continue</button>
-      </form>
-    </div></section>`,
-  });
-}
-
-export async function welcomePost(ctx) {
-  const form = await mutation(ctx, { adult: false });
-  const f = new Fields(form);
-  const name = f.text("display_name", { label: "your name", min: 2, max: 60, required: true });
-  const role = f.choice("role", { play: 1, host: 1, both: 1 }, "play");
-  const adult = f.bool("adult");
-  if (!adult) f.fail("adult", "Pocket Venues is for people 18 and older. Check the box to continue.");
-  if (!f.ok) return welcomeView(ctx, { ...f.values, adult }, f.errors);
-  await ctx.env.DB.prepare(`UPDATE users SET display_name = ?, role_pref = ?, adult_confirmed_at = COALESCE(adult_confirmed_at, ?) WHERE id = ?`)
-    .bind(name, role, new Date().toISOString(), ctx.user.id).run();
-  const dest = role === "host" ? "/dashboard/venues/new" : role === "both" ? "/dashboard/artists/new?then=venue" : "/dashboard/artists/new";
-  return redirect(dest);
-}
+// /welcome and the onboarding steps live in src/routes/onboarding.js.

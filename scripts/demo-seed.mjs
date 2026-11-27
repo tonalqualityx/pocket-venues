@@ -128,7 +128,7 @@ const today = new Date().toISOString().slice(0, 10);
 
 
 owners.forEach((o, i) => {
-  out.push(`INSERT INTO users (id, email, display_name, role_pref, is_admin, is_demo, adult_confirmed_at, verified_at, created_at) VALUES (${i + 1}, ${q(o[0])}, ${q(o[1])}, 'both', ${o[0].startsWith("admin@") ? 1 : 0}, ${o[0].startsWith("admin@") ? 0 : 1}, ${q(o[3] + "T15:00:00.000Z")}, ${q(o[3] + "T15:00:00.000Z")}, ${q(o[3] + "T15:00:00.000Z")});`);
+  out.push(`INSERT INTO users (id, email, display_name, role_pref, is_admin, is_demo, adult_confirmed_at, onboarded_at, verified_at, created_at) VALUES (${i + 1}, ${q(o[0])}, ${q(o[1])}, 'both', ${o[0].startsWith("admin@") ? 1 : 0}, ${o[0].startsWith("admin@") ? 0 : 1}, ${q(o[3] + "T15:00:00.000Z")}, ${q(o[3] + "T15:00:00.000Z")}, ${q(o[3] + "T15:00:00.000Z")}, ${q(o[3] + "T15:00:00.000Z")});`);
 });
 
 // ---- invites: the demo account has invited a few people, and some of them invited others ----

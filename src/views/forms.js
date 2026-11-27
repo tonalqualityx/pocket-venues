@@ -17,7 +17,7 @@ function accentGroup(value, error) {
 const section = (title, sub, ...children) => html`<section class="form-section"><h2 class="h3">${title}</h2>${sub ? html`<p class="muted">${sub}</p>` : ""}${children}</section>`;
 
 /** The photo, with an Edit pill on it. The real file input is the pill's label target, so it works without JavaScript. */
-function photoEdit(row, error, what, media) {
+export function photoEdit(row, error, what, media) {
   return html`<div class="field photo-edit">
     <p class="label" id="photo-label">Photo <span class="opt">optional</span></p>
     <div class="photo-edit-frame">
@@ -88,6 +88,8 @@ function deleteBlock(ctx, action, what, name) {
     <form method="post" action="${action}" class="inline-form">${csrfInput(ctx)}${checkField({ name: "confirm", label: `Yes, delete ${name}` })}<button class="btn btn-danger" type="submit">Delete forever</button></form></section>`;
 }
 
+/** A draft has no visibility choice: it is published from the onboarding steps, after the safety step. */
+const draftNote = (kind, row) => section("Visibility", "", html`<p>This profile is a draft. Only you can see it. <a href="/welcome/${kind}/${row.id}/preview">Finish setting it up</a> to publish it.</p>`);
 const visibility = (label, v) => section("Visibility", "", selectField({ name: "status", label, options: { active: "Live, shows in search", hidden: "Hidden, only you can see it" }, value: v.status }));
 
 // ---------------- artist ----------------
@@ -119,7 +121,7 @@ export function artistEditor(ctx, { row, values, errors = {}, then = "", tab = "
         textareaField({ name: "bio", label: "Your bio", value: v.bio, words: 200, rows: 7, error: errors.bio, hint: "Write like you would tell a host over coffee. 200 words at most.", required: true }),
       )}
       ${section("Photo and color", "", photoEdit(row, errors.photo, "name", artistMedia(mock, "photo-art")), accentGroup(v.accent))}
-      ${editing ? visibility("Visibility", v) : ""}`,
+      ${editing ? (row.status === "draft" ? draftNote("artist", row) : visibility("Visibility", v)) : ""}`,
     music: () => html`${section("How you play", "",
         choiceGroup({ name: "lineup", legend: "Lineup", options: LINEUPS, value: v.lineup, error: errors.lineup, tone: "tone-artist" }),
         choiceGroup({ name: "set_length", legend: "Usual set length", options: SET_LENGTHS, value: v.set_length, error: errors.set_length, tone: "tone-artist" }),
@@ -179,7 +181,7 @@ export function venueEditor(ctx, { row, values, errors = {}, tab = "basics" }) {
         textareaField({ name: "description", label: "About your space", value: v.description, words: 200, rows: 7, error: errors.description, required: true, hint: "What is the room like? What do nights there feel like? 200 words at most." }),
       )}
       ${section("Photo", "", photoEdit(row, errors.photo, "name and type", venueMedia(mock, "photo-art")))}
-      ${editing ? visibility("Show this space in search?", v) : ""}`,
+      ${editing ? (row.status === "draft" ? draftNote("venue", row) : visibility("Show this space in search?", v)) : ""}`,
     space: () => html`${section("The space", "",
         selectField({ name: "type", label: "What kind of space is it?", options: VENUE_TYPES, value: v.type }),
         choiceGroup({ name: "capacity", legend: "How many people fit?", options: CAPACITY, value: v.capacity, tone: "tone-venue" }),

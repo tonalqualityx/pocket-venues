@@ -339,11 +339,14 @@ def main():
             pg.wait_for_load_state("networkidle")
             run_inplace_checks(pg, "welcome", vp)
             pg.fill("input[name=display_name]", "Smoke Tester")
+            pg.click("label.role-card:has(input[value=both])")
             pg.check("input[name=adult]")
             pg.click("main button[type=submit]")
             pg.wait_for_load_state("networkidle")
-            run_inplace_checks(pg, "artist new first run", vp, shot=False)
+            if not pg.url.endswith("/welcome/artist"):
+                fail(f"welcome @{vp}: Both should lead to /welcome/artist, landed on {pg.url}")
             check_page(pg, "dashboard empty", "/dashboard", vp)
+            onboarding_steps(pg, vp)
             ctx.close()
 
             ctx = new_context(browser, vp, states["demo"])
@@ -498,6 +501,79 @@ def hello_more_menu(browser, states, vp, hello_id, state):
     if pg.evaluate("document.querySelector('details.more-menu').open"):
         fail(f"hello More menu @{vp}: Escape did not close it")
     ctx.close()
+
+
+def onboarding_steps(pg, vp):
+    """Plan 6.10: walk every onboarding step of the artist path, then (Both) the venue path, then You're in.
+    Each screen gets the full checks (axe, overflow, screenshot) and must show the progress dots, Back and Continue."""
+    print(f"== onboarding steps @{vp}")
+
+    def screen(name, publish=False):
+        pg.wait_for_load_state("networkidle")
+        run_inplace_checks(pg, "onboarding " + name, vp)
+        if pg.locator(".onb-dots li").count() != 7 or pg.locator(".onb-dots [aria-current=step]").count() != 1:
+            fail(f"onboarding {name} @{vp}: expected 7 progress dots with one current")
+        if pg.locator("main .onb-actions a:text-is('Back')").count() != 1:
+            fail(f"onboarding {name} @{vp}: no Back")
+        cont = "Publish and continue" if publish else "Continue"
+        if pg.locator(f"main .onb-actions :text-is('{cont}')").count() != 1:
+            fail(f"onboarding {name} @{vp}: no {cont}")
+
+    def cont():
+        pg.click("main .onb-actions button[type=submit]")
+
+    go(pg, BASE + "/welcome/artist")
+    screen("artist name")
+    pg.fill("input[name=name]", f"Smoke Onboard {vp} {random.randint(1000, 9999)}")
+    pg.fill("input[name=place]", "Montpelier, VT")
+    cont()
+    screen("artist genres")
+    pg.click("label.choice:has(input[name=genres][value=Folk])")
+    cont()
+    screen("artist track")
+    pg.click("main .onb-actions a:text-is('Skip')")
+    screen("artist photo")
+    pg.click("main .onb-actions a:text-is('Skip')")
+    screen("artist preview")
+    if pg.locator(".onb-preview article").count() != 1:
+        fail(f"onboarding artist preview @{vp}: no card")
+    pg.click("main .onb-actions a:text-is('Continue')")
+    screen("artist safety", publish=True)
+    if pg.locator(".onb-safety li").count() != 4:
+        fail(f"onboarding artist safety @{vp}: expected four safety lines")
+    pg.check("input[name=safety_ok]")
+    cont()
+    screen("venue name")
+    if "/welcome/venue" not in pg.url:
+        fail(f"onboarding @{vp}: Both should go on to the venue path, landed on {pg.url}")
+    # Back from the first venue step returns to the welcome step, and Continue comes back to the space
+    pg.click("main .onb-actions a:text-is('Back')")
+    pg.wait_for_load_state("networkidle")
+    if not pg.url.endswith("/welcome"):
+        fail(f"onboarding venue Back @{vp}: expected /welcome, got {pg.url}")
+    cont()
+    pg.wait_for_load_state("networkidle")
+    if not pg.url.endswith("/welcome/venue"):
+        fail(f"onboarding welcome again @{vp}: expected /welcome/venue, got {pg.url}")
+    pg.fill("input[name=name]", f"Smoke Room {vp} {random.randint(1000, 9999)}")
+    pg.fill("input[name=place]", "Montpelier, VT")
+    cont()
+    screen("venue space")
+    cont()
+    screen("venue sound")
+    pg.click("label.choice:has(input[name=offers][value=food])")
+    cont()
+    screen("venue photo")
+    pg.click("main .onb-actions a:text-is('Skip')")
+    screen("venue preview")
+    pg.click("main .onb-actions a:text-is('Continue')")
+    screen("venue safety", publish=True)
+    pg.check("input[name=safety_ok]")
+    cont()
+    pg.wait_for_load_state("networkidle")
+    run_inplace_checks(pg, "onboarding you are in", vp)
+    if not pg.url.endswith("/welcome/done") or pg.locator(".onb-next li").count() != 3:
+        fail(f"onboarding @{vp}: expected You're in with three next things at /welcome/done, got {pg.url}")
 
 
 def run_inplace_checks(page, name, vp, shot=True):
