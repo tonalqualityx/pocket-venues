@@ -17,14 +17,18 @@ Written 2026-11-25 for the Citadel project "Pocket Venues: the artist and venue 
 
 Full detail in `docs/inventory.md` (as of 2026-11-25, before phase 1). In short: public browse, profiles, tours and passing-through alerts, hellos, invites, Turnstile, photos (D1 until R2 is on), reports, a preview gate and demo mode are built.
 
-**Phase 1 is built** (2026-11-25 to 26, commits `e071076` to `c2b1de6`): signed-in navigation, the dashboard, the hellos inbox and hello page, hello and accept emails with the notification settings screen and the alerts set-up card, the account page with blocked people, and the admin home, members, settings, suspend and restore, action log, reports queue and email log. The gate is green on `c2b1de6`: 241 tests and 154 page checks. Things a phase 2 card needs to know:
+**Phase 1 is built** (2026-11-25 to 26, commits `e071076` to `c2b1de6`): signed-in navigation, the dashboard, the hellos inbox and hello page, hello and accept emails with the notification settings screen and the alerts set-up card, the account page with blocked people, and the admin home, members, settings, suspend and restore, action log, reports queue and email log.
 
-- Migrations `0005` to `0009` are committed but not applied to the preview database. `0010` is used by saves (card 2.5) and `0011` by onboarding (card 2.2, built: draft profiles are `status = 'draft'`, and every new public list must keep to `status = 'active'`); the next free number is `0012`. The phase 3 final pass applies them all with the redeploy.
-- The Me menu (`meMenu()` in `src/views/layout.js`) holds Invites, Account, Notifications, Admin and Sign out. Saved joins it with card 2.5 (built: it is the first link).
-- The dashboard's Getting started steps and each profile card's checklist live in `src/routes/dashboard.js`. Links ending `#alerts` open the venue editor at the top, because the editor has no alerts anchor; card 2.1 fixes that with its Touring alerts tab.
-- Report actions post to one route, `/admin/reports/:id/act`. The one-line glosses are `REPORT_GLOSS` in `src/lib/options.js`; the public report form shows the same gloss under each reason (card 2.7).
-- A suspended member's profiles and tours carry `admin_hidden = 2`; restore clears only the 2s. Any new public list (Saved, the trust line's "Invited by") must leave out hidden and suspended members the same way the browse queries do.
-- `/admin/invites` still shows "Allow inviting" for a suspended member; the server refuses it. Left for the phase 3 final pass.
+**Phase 2 is built** (2026-11-26 to 27, commits `77eee1c` to `4e967a8`): the tabbed profile editors with a live preview, the search summary with filter chips, the phone filter sheet and date presets, the three-step tour editor, the trust line and the sticky Say hello bar, stepped onboarding with a safety step, Saved with hearts, and the hello safety line, report glosses and empty states. The gate is green on `4e967a8`: 310 tests and 276 page checks. Things a phase 3 card needs to know:
+
+- Migrations `0005` to `0011` are committed but not applied to the preview database (`0010_saves.sql`, `0011_onboarding.sql`). The next free number is `0012`, which the medium card takes. The redeploy card (3.4) applies them all.
+- Draft profiles from onboarding are `status = 'draft'` and only the safety step publishes them. A suspended member's profiles and tours carry `admin_hidden = 2`. Every public list, the map included, keeps to `status = 'active'` and leaves out hidden and suspended members the way the browse queries in `src/lib/queries.js` do.
+- The editor tabs are listed in `src/lib/tabs.js`; each tab is its own page (`?tab=music`) and saves through `POST /dashboard/{artists|venues}/:id/edit/:tab`, which writes only that tab's fields. Medium belongs on the artist Music tab.
+- Browse's chips are links built in `src/routes/browse.js`; the sheet script is `public/js/browse.js`; the sheet's count comes from `GET /api/count`, which runs the same filters as the pages. The map pill and any new filter join that chip row and that count. The query string is the shareable state: a new filter is one more parameter, never a required one.
+- A new profile starts with the account email as its private contact; the Contact tab changes it. A profile's public link never changes on rename.
+- The browser smoke points the local default place at Fairbanks, AK for one check and puts Burlington, VT back afterwards; a smoke run killed midway leaves Fairbanks until the next reset.
+- SPEC.md's short QA list (item 2) names only some of the empty states; the full list is in its Empty states bullet. README's deploy step 7 lists migrations only up to `0011`.
+- `/admin/invites` still shows "Allow inviting" for a suspended member; the server refuses it. Left for the final design review (3.3).
 - Real email delivery on the preview is unproven; the admin test send is the way to prove it.
 - The repo has no GitHub remote yet (card "Put the Pocket Venues repo on GitHub (private)").
 
@@ -39,7 +43,7 @@ Status: **built** (kept as is, or built in phase 1), **changes** (built, reworke
 | Email magic-link sign-in, sessions, 18+ checkbox, display name | built | SPEC "Accounts" |
 | Invite-only signup; invited members invite others; 5 invites each | built | Mike, 2026-11-01: "Invite only to start. And what id like to do is invited users can also invite users"; Random Notes: "We could make the platform invite only to help foster built in trust?" |
 | Turnstile on sign-in and invites | built | Mike, 2026-11-01: "Can you set up turnstile and R2?" |
-| Stepped onboarding: role choice, then one question per screen per path, skippable photo, live preview at the end, safety guide step | new, phase 2 | SPEC section 3 (design-patterns section 3 "Onboarding" is binding; the prototype deviated to one form); Random Notes: safety resources ("bring 1 or 2 other people", "do not send money") |
+| Stepped onboarding: role choice, then one question per screen per path, skippable photo, live preview at the end, safety guide step | built, phase 2 | SPEC section 3 (design-patterns section 3 "Onboarding" is binding; the prototype deviated to one form); Random Notes: safety resources ("bring 1 or 2 other people", "do not send money") |
 | Account page: change display name, email shown, notification settings, blocked people with Unblock | built, phase 1 | SPEC "Accounts" (display name set at first sign-in; the dashboard manages the account) and "Contact" (Block, which had no way to see or undo before phase 1) |
 
 ### Profiles
@@ -48,9 +52,9 @@ Status: **built** (kept as is, or built in phase 1), **changes** (built, reworke
 |---|---|---|
 | Artist and venue profiles with every SPEC field, up to 5 of each per account, placeholder art, accent color, click-to-load tracks | built | SPEC "Artist profile", "Venue (host space) profile"; Discovery (one account, multiple profiles) |
 | Private street address, owner only | built | SPEC "Venue"; Discovery venue "Don't Want: strangers damaging property" |
-| Tabbed profile editor with a live preview, public link shown, photo edit on the photo | changes, phase 2 | SPEC section 3 ("one sectioned form per profile with a live card preview") |
-| Trust line on profiles: Email verified, Member since, Invited by | changes, phase 2 (Invited by is new) | SPEC "Accounts" (badges); Random Notes (invite-only for "built in trust"); Mike's invite ruling above |
-| Completeness on the owner's profile cards ("3 of 5 done") | changes, phase 2 (a checklist exists) | design-patterns section 3 "Account dashboard" (binding via SPEC) |
+| Tabbed profile editor with a live preview, public link shown, photo edit on the photo | built, phase 2 | SPEC section 3 ("one sectioned form per profile with a live card preview") |
+| Trust line on profiles: Email verified, Member since, Invited by | built, phase 2 (Invited by is new) | SPEC "Accounts" (badges); Random Notes (invite-only for "built in trust"); Mike's invite ruling above |
+| Completeness on the owner's profile cards ("3 of 5 done") | built, phase 2 (a checklist exists) | design-patterns section 3 "Account dashboard" (binding via SPEC) |
 | Medium on artist profiles (music by default; comedy, theatre, spoken word, other) and a filter for it | new, phase 3 | Technical Plan: Artists "Medium? (music, theatrical, standup...)", marked "is this too much for MVP?" (the full app is past the MVP) |
 
 ### Finding each other
@@ -58,10 +62,10 @@ Status: **built** (kept as is, or built in phase 1), **changes** (built, reworke
 | Feature | Status | Source |
 |---|---|---|
 | Browse artists and venues by place and radius, side filters, nearest first | built | SPEC "Browse / search"; Mike, 2026-11-24: "allows artists and small venues to find each other" |
-| Filter chips that scroll sideways, a filter sheet on phones with the result count on its button | changes, phase 2 | SPEC "Browse / search" (off-canvas filter sheet on mobile); design-patterns sections 3 and 4 (binding) |
-| Saved (heart) artists and venues, and a Saved list | new, phase 2 | design-patterns section 3 "Browse/search" and "Account dashboard" (binding; SPEC deferred it from the prototype only) |
-| Map view on browse, town-level circles, no exact points | new, phase 3 | design-patterns section 3 "Browse/search" and section 4 (binding; SPEC deferred it because of a map library and tile cost, so it is drawn in-house, section 7.3) |
-| Date presets on Passing through (This weekend, Next 30 days, Pick dates) | changes, phase 2 | SPEC "Passing through" (date window filter); design-patterns section 3 |
+| Filter chips that scroll sideways, a filter sheet on phones with the result count on its button | built, phase 2 | SPEC "Browse / search" (off-canvas filter sheet on mobile); design-patterns sections 3 and 4 (binding) |
+| Saved (heart) artists and venues, and a Saved list | built, phase 2 | design-patterns section 3 "Browse/search" and "Account dashboard" (binding; SPEC deferred it from the prototype only) |
+| Map view on browse, town-level circles, no exact points | new, phase 3 | design-patterns section 3 "Browse/search" and section 4 (binding; SPEC deferred it because of a map library and tile cost, so it is drawn in-house, section 8) |
+| Date presets on Passing through (This weekend, Next 30 days, Pick dates) | built, phase 2 | SPEC "Passing through" (date window filter); design-patterns section 3 |
 
 ### Contact (hellos)
 
@@ -70,7 +74,7 @@ Status: **built** (kept as is, or built in phase 1), **changes** (built, reworke
 | Hello from one of your profiles, Accept reveals contact both ways, Not this time, Block, one open hello per pair, 10 a day | built | SPEC "Contact = connection requests"; Mike, 2026-11-01: "1. I like your approach" |
 | Hellos inbox with states, counts, unread dots and a page per hello | built, phase 1 (reworked) | SPEC "Contact" (Dashboard > Hellos with Accept / Not this time / Block) |
 | Email when someone says hello and when your hello is accepted, with a setting to turn each off | built, phase 1 | SPEC section 1 (send_email for the app's mail); Mike, 2026-11-01: email sending on pocketvenues.com "4. Yes"; Mike, 2026-11-24, the goal above (a hello nobody hears about does not connect anyone) |
-| Safety reminder and link in the hello composer | changes, phase 2 | design-patterns section 3 "Trust and safety" (binding); SPEC "Trust & safety" |
+| Safety reminder and link in the hello composer | built, phase 2 | design-patterns section 3 "Trust and safety" (binding); SPEC "Trust & safety" |
 
 ### Touring ("passing through")
 
@@ -78,7 +82,7 @@ Status: **built** (kept as is, or built in phase 1), **changes** (built, reworke
 |---|---|---|
 | Tours with 2 to 30 stops, draw, the ask, needs; public Passing through page | built | Mike, 2026-11-01: "some artists may tour and be looking to gig as they pass through areas, so we may want a touring notification for venues." |
 | Venue alerts feed, per-artist mute, pause, daily email digest | built | same; SPEC "Passing through" |
-| Tour editor as three steps (route, dates per stop with a range picker, what you need) | changes, phase 2 | design-patterns section 3 "Passing through post" (binding) |
+| Tour editor as three steps (route, dates per stop with a range picker, what you need) | built, phase 2 | design-patterns section 3 "Passing through post" (binding) |
 | Alert settings gathered on the notification settings screen | built, phase 1 (reworked) | SPEC "Venue" (alerts on/off, radius, genres, pause) |
 
 ### Trust and safety
@@ -108,7 +112,7 @@ Status: **built** (kept as is, or built in phase 1), **changes** (built, reworke
 |---|---|---|
 | Signed-in navigation: bottom tabs on phones, a menu on desktop | built, phase 1 | Mike, 2026-11-24: "There should be quite a bit there" (the new signed-in pages need a home); design-patterns section 4 (design at 390 first) |
 | Dashboard that leads with what needs you | built, phase 1 (reworked) | SPEC "Accounts" (dashboard manages all profiles); design-patterns section 3 "Account dashboard" |
-| Empty states that say what happened, why and what next, with one button | changes, phase 2 | design-patterns section 3 "Empty states" (binding) |
+| Empty states that say what happened, why and what next, with one button | built, phase 2 | design-patterns section 3 "Empty states" (binding) |
 | Photos in R2 | built in code; waits on Mike turning R2 on | Mike, 2026-11-01; card "Move Pocket Venues photos to R2" |
 | Preview gate, demo mode, noindex | built | SPEC section 1 |
 | Daily cron for cleanup and the digest | built | SPEC "Accounts", "Passing through" |
@@ -226,6 +230,16 @@ Sample screens are in `research/shots-full-app/<stem>-desktop.png` and `-mobile.
 - **Follows** `hipcamp-app-search-map-filters` (summary line opens the editor, chips under it), `hipcamp-app-search-filters` (a sheet with a count on its button), `songkick-app-search-filters` and `etsy-app-search-orders-filter` (sideways chips filled when set), `meetup-app-search-events` (date pills first, a floating Map switch), `calcom-bookings-filter` (presets before a custom range), `airbnb-page2` (list and map side by side, heart on the card). Avoids `wordpress-playground-admin-users-search-filter` (stacked control rows).
 - **Why.** Filters work today but need a scroll past the form on a phone. The sheet with a count tells people before they tap whether anything matches.
 
+### 6.11a Map view [phase 3]
+- **Decision.** A US outline drawn as one inline SVG, with Alaska and Hawaii as insets, built once by a standard-library script from the Census cartographic boundary file and kept in the repo as data. Each town with results gets one circle at the town's `places` point, sized by how many results it holds, with the count inside when there is room. Never a street address or an exact point: venues already show only their town. Tapping a circle shows that town's name and count with a link that searches near it (the existing `near` and `radius` parameters). The map shows the same results the list shows, with the same filters, so the query string is still the whole state. On phones a floating "Map" pill (it reads "List" while the map shows) switches views; on desktop above 900 px the list sits left and the map right. The list stays the main view and the one screen readers use: each circle is a link with a label ("Burlington, VT: 4 venues"), and the map can be skipped.
+- **Follows** `meetup-app-search-events` (the floating Map switch), `airbnb-page2` (list and map side by side), `hipcamp-app-search-map-filters` (filters stay above both views).
+- **Why.** design-patterns sections 3 and 4 ask for a map; SPEC left it out only because of a map library and tile costs. An SVG drawn in-house has neither, and town circles keep every host's location as vague as the list already does.
+
+### 6.11b Medium [phase 3]
+- **Decision.** Artists pick a medium on the Music tab as one radio group: Music (the default), Comedy, Theatre, Spoken word, Other. The artist profile shows it in the facts under the name, and the artist card shows it as a small chip only when it is not Music, so the common case stays clean. `/artists` gets a Medium group in the filter sheet and the desktop side form, a `medium` parameter, the same count on the sheet's button, and a filled chip in the chip row when set. Genres and onboarding stay as they are: a new artist is Music until they change it. Passing through and venue alerts are not filtered by medium.
+- **Follows** `songkick-app-search-filters` and `etsy-app-search-orders-filter` (a set filter shows as a filled chip), `hipcamp-app-search-filters` (the sheet with a count).
+- **Why.** The Technical Plan names medium ("music, theatrical, standup"); venues hosting a comedy night need to find comics without wading through bands.
+
 ### 6.12 Artist and venue profiles [phase 2]
 - **Decision.** Keep the layouts. Add the trust line under the name: "Email verified · Member since Nov 2026 · Invited by <name>" (the inviter's display name, never their email; founders show nothing). Add a sticky bottom bar on phones with "Say hello" and the heart. Venue pages keep the town-only line.
 - **Follows** `hipcamp-listing` (sticky bottom action bar), `meetup-app-profile-view` (one big contact button), `hipcamp-app-profile-view` (small facts under the name).
@@ -308,7 +322,7 @@ Suspending a member: their sessions end, sign-in answers like any unknown addres
 
 ## 8. Data model changes
 
-New migrations, one per card that needs one. Each takes the next free number in the order the cards land. Phase 1 used `0005` to `0009`; `0010` is `0010_saves.sql`; `0011` is `0011_onboarding.sql`; the other phase 3 names carry `NNNN` and start at `0012`. Nothing drops a table or a column. Every migration runs on the preview database only after `qa.sh` is green.
+New migrations, one per card that needs one. Each takes the next free number in the order the cards land. Phase 1 used `0005` to `0009`; `0010` is `0010_saves.sql`; `0011` is `0011_onboarding.sql`; the medium card takes `0012`. Nothing drops a table or a column. Every migration runs on the preview database only after `qa.sh` is green.
 
 | Migration | Card (phase) | Changes |
 |---|---|---|
@@ -319,7 +333,7 @@ New migrations, one per card that needs one. Each takes the next free number in 
 | `0009_notifications.sql` | Email notices (1, built) | `users.email_hellos`, `users.email_accepts`, `users.email_digest` (all 1), `users.alerts_card_dismissed_at` |
 | `0011_onboarding.sql` | Onboarding (2.2, built) | `users.onboarded_at`; draft profiles use the existing `status` with a new value `draft`, shown only to the owner |
 | `0010_saves.sql` | Saved (2.5, built) | table `saves` (user_id, target_type, target_id, created_at; primary key on all three but the date) |
-| `NNNN_medium.sql` | Medium (3) | `artists.medium` TEXT NOT NULL DEFAULT 'music' (music, comedy, theatre, spoken_word, other) |
+| `0012_medium.sql` | Medium (3.2) | `artists.medium` TEXT NOT NULL DEFAULT 'music' (music, comedy, theatre, spoken_word, other) |
 
 Settings in section 7.2 need no migration (key and value rows). The map needs no table: it draws `places` lat and lng over a US outline SVG generated once by a script from the Census cartographic boundary file (public domain, in the repo as data, not a package).
 
@@ -353,7 +367,7 @@ Dates are targets for a lower-priority side project; the two-week Dox check read
 
 Card links are in section 11.
 
-### Phase 2: joining, editing and finding (cards filed by P2 on 2026-11-26, target 2027-02-05)
+### Phase 2: joining, editing and finding (built 2026-11-26 to 27; target was 2027-02-05)
 
 Filed in this order so that each card builds on the code the one before it leaves. The editor comes first because onboarding reuses its tab sections; Saved comes after the profile pages and browse cards it puts a heart on; the empty-state pass comes last because it touches every list, Saved included.
 
@@ -369,14 +383,22 @@ Filed in this order so that each card builds on the code the one before it leave
 
 Onboarding is on the standard tier because a draft profile must never reach a public page, search, an alert or Saved. Every phase 2 card blocks P3 and the delivery card.
 
-### Phase 3: the map and the last pieces (cards filed by P3, target 2027-02-24)
-- US outline SVG built from Census data by a script, and the map view on browse with town-level circles (6.11; section 8)
-- Medium on artist profiles and its filter (the medium migration)
-- Final pass: full `qa.sh`, a design review of every screen at 1440 and 390 against design-patterns sections 2 to 4, SPEC and README brought up to date, the preview redeployed with migrations applied, still gated and invite-only
+### Phase 3: the map and the last pieces (cards filed by P3 on 2026-11-27, target 2027-02-24)
+
+The final pass is split in two: the design review and the docs first, then the redeploy, so the deploy runs on a reviewed build and each card fits one working session. The map and medium cards both touch the browse chip row; whichever lands second builds on the first.
+
+| # | Card | Plan | Tier | After |
+|---|---|---|---|---|
+| 3.1 | Pocket Venues: a map view on browse, drawn from a US outline built by a script | 6.11, 6.11a; section 8 | standard | P3 |
+| 3.2 | Pocket Venues: medium on artist profiles and a medium filter | 6.11b; the medium migration | reasoning | P3 |
+| 3.3 | Pocket Venues: final design review of every screen, with SPEC and README brought up to date | design-patterns sections 2 to 4; 6.22; section 2 | standard | 3.1, 3.2 |
+| 3.4 | Pocket Venues: redeploy the preview with every migration applied | README "Deploy"; section 8 | standard | 3.3 |
+
+The map is on the standard tier because the projection, the insets and the screen-reader path all have to be right at once. The redeploy is on the standard tier because it writes to the preview database. Every phase 3 card blocks the delivery card.
 
 ## 11. Filed cards
 
-Filled in when the cards were filed (phase 1 and the planning cards on 2026-11-25, phase 2 on 2026-11-26). Each card carries what, why, done when, its tier tag, `repo:pocket-venues` and the plan link, and each blocks "Full Pocket Venues app delivered on the private preview".
+Filled in when the cards were filed (phase 1 and the planning cards on 2026-11-25, phase 2 on 2026-11-26, phase 3 on 2026-11-27). Each card carries what, why, done when, its tier tag, `repo:pocket-venues` and the plan link, and each blocks "Full Pocket Venues app delivered on the private preview".
 
 | # | Card | Target |
 |---|---|---|
@@ -399,5 +421,9 @@ Filled in when the cards were filed (phase 1 and the planning cards on 2026-11-2
 | 2.6 | [Tour editor in three steps with a range picker](https://citadel.becomeindelible.com/tasks/48aeb65e-1d6b-417b-a2ae-66c9a798181c) | Dec 21 |
 | 2.7 | [Hello safety line, report glosses and empty states](https://citadel.becomeindelible.com/tasks/abe4b4ab-41db-4f31-9785-8625b773b28d) | Feb 5, 2027 |
 | P3 | [Plan and file Pocket Venues phase 3 build cards](https://citadel.becomeindelible.com/tasks/e33588e7-952a-4b9c-b407-aec0e6e93f0a) | Feb 8, 2027 |
+| 3.1 | [A map view on browse, drawn from a US outline built by a script](https://citadel.becomeindelible.com/tasks/13fa843b-d113-4dab-8402-04e05425b206) | Feb 15, 2027 |
+| 3.2 | [Medium on artist profiles and a medium filter](https://citadel.becomeindelible.com/tasks/58082ac2-6b7c-4849-a2b1-48517c0e93a3) | Feb 12, 2027 |
+| 3.3 | [Final design review of every screen, with SPEC and README brought up to date](https://citadel.becomeindelible.com/tasks/f11c9527-5b6d-429f-9e4d-ae3e3ec4a4a6) | Feb 20, 2027 |
+| 3.4 | [Redeploy the preview with every migration applied](https://citadel.becomeindelible.com/tasks/3df7c86b-4946-4323-8999-04971271f7e0) | Feb 24, 2027 |
 
-The delivery card, [Full Pocket Venues app delivered on the private preview](https://citadel.becomeindelible.com/tasks/64f8bc03-f3e6-48ce-96af-d8ff1c8f5ef1), is blocked by all nineteen and keeps its 2027-02-26 date, which is this plan's end date. All cards are filed on the project, whose dependencies only set order. Every phase 2 card also blocks P3, and cards 2.1, 2.4 and 2.6 wait on P2.
+The delivery card, [Full Pocket Venues app delivered on the private preview](https://citadel.becomeindelible.com/tasks/64f8bc03-f3e6-48ce-96af-d8ff1c8f5ef1), is blocked by all twenty three and keeps its 2027-02-26 date, which is this plan's end date. All cards are filed on the project, whose dependencies only set order. Every phase 2 card also blocks P3, and cards 2.1, 2.4 and 2.6 wait on P2. Cards 3.1 and 3.2 wait on P3, 3.3 waits on both, and 3.4 waits on 3.3.
