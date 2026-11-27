@@ -5,7 +5,8 @@ import { searchArtists, searchVenues, searchStops } from "../lib/queries.js";
 import { RADII, GENRES, GENRE_SET, LINEUPS, ARTIST_PAY, VENUE_TYPES, CAPACITY, SOUND, VENUE_PAY, label } from "../lib/options.js";
 import { fmtRange, fmtDay, today, isDate, thisWeekend, nextDays } from "../lib/dates.js";
 import { page } from "../views/layout.js";
-import { artistCard, venueCard, pagination, emptyState, placeDatalist, icon, genreChips, artistMedia } from "../views/components.js";
+import { artistCard, venueCard, heartButton, pagination, emptyState, placeDatalist, icon, genreChips, artistMedia } from "../views/components.js";
+import { savedFor } from "../lib/saves.js";
 import { artistArt } from "../lib/art.js";
 import { inviteOnly } from "../lib/invites.js";
 
@@ -161,6 +162,7 @@ export async function venuesPage(ctx) {
   const q = ctx.url.searchParams;
   const f = venueFilters(q, radius, pg);
   const res = await searchVenues(ctx.env, c, f);
+  const saved = await savedFor(ctx, { venues: res.items });
   const active = f.genres.length + ["type", "capacity", "sound", "payment"].filter((k) => f[k]).length + ["stay", "food", "piano", "all_ages"].filter((k) => f[k]).length;
   const keep = baseParams(c, radius);
   for (const k of ["type", "capacity", "sound", "payment"]) if (f[k]) keep.set(k, f[k]);
@@ -185,7 +187,7 @@ export async function venuesPage(ctx) {
         <div class="results">
           ${headline("venues", res.total, radius, c)}
           <p class="muted small">We show towns, never street addresses. Nearest first.</p>
-          ${res.items.length ? html`<div class="grid">${res.items.map(venueCard)}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("venues", ctx, c, radius)}
+          ${res.items.length ? html`<div class="grid">${res.items.map((v) => venueCard(v, heartButton(ctx, "venue", v, saved)))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("venues", ctx, c, radius)}
         </div>
       </div>
     </form>
@@ -200,6 +202,7 @@ export async function artistsPage(ctx) {
   const q = ctx.url.searchParams;
   const f = artistFilters(q, radius, pg);
   const res = await searchArtists(ctx.env, c, f);
+  const saved = await savedFor(ctx, { artists: res.items });
   const active = f.genres.length + ["lineup", "payment"].filter((k) => f[k]).length + ["all_ages", "touring"].filter((k) => f[k]).length;
   const keep = baseParams(c, radius);
   for (const k of ["lineup", "payment"]) if (f[k]) keep.set(k, f[k]);
@@ -222,7 +225,7 @@ export async function artistsPage(ctx) {
         <div class="results">
           ${headline("artists", res.total, radius, c)}
           <p class="muted small">Nearest first. Every artist lives in or near the town shown.</p>
-          ${res.items.length ? html`<div class="grid">${res.items.map(artistCard)}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("artists", ctx, c, radius)}
+          ${res.items.length ? html`<div class="grid">${res.items.map((a) => artistCard(a, heartButton(ctx, "artist", a, saved)))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("artists", ctx, c, radius)}
         </div>
       </div>
     </form>
@@ -331,6 +334,9 @@ export async function homePage(ctx) {
   }
   const soon = [...byArtist.values()].slice(0, 3);
   const newest = (a) => a.slice().sort((x, y) => String(y.created_at).localeCompare(String(x.created_at))).slice(0, 4);
+  const newVenues = newest(venues.items);
+  const newArtists = newest(artists.items);
+  const saved = await savedFor(ctx, { venues: newVenues, artists: newArtists });
   const body = html`
   <section class="hero">
     <div class="wrap hero-wrap">
@@ -397,7 +403,7 @@ export async function homePage(ctx) {
 
   <section class="wrap section" aria-labelledby="new-h">
     <div class="band-head"><h2 class="h2" id="new-h">Recently added near ${placeLabel(c)}</h2></div>
-    <div class="rail">${newest(venues.items).map(venueCard)}${newest(artists.items).map(artistCard)}</div>
+    <div class="rail">${newVenues.map((v) => venueCard(v, heartButton(ctx, "venue", v, saved)))}${newArtists.map((a) => artistCard(a, heartButton(ctx, "artist", a, saved)))}</div>
     <p class="rail-more"><a class="btn btn-ghost" href="/venues">Browse all venues</a> <a class="btn btn-ghost" href="/artists">Browse all artists</a></p>
   </section>
 

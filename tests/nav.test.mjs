@@ -86,7 +86,7 @@ test("Hellos shows a waiting badge with screen reader text, and no badge at zero
   assert.match(header(after.text), /Hellos<span class="count"><span class="sr">1 waiting<\/span>/);
 });
 
-test("the Me menu: Invites, Account and Sign out for members, Admin only for admins, on the bar and in the header", async () => {
+test("the Me menu: Saved, Invites, Account and Sign out for members, Admin only for admins, on the bar and in the header", async () => {
   const demo = await demoUser();
   const admin = await adminUser();
   for (const [who, isAdmin] of [[demo, false], [admin, true]]) {
@@ -100,7 +100,8 @@ test("the Me menu: Invites, Account and Sign out for members, Admin only for adm
       assert.equal(/href="\/admin"/.test(m), isAdmin);
       assert.match(m, /href="\/account"/);
       assert.match(m, /href="\/account\/notifications"/);
-      assert.doesNotMatch(m, /href="\/saved"/);
+      assert.match(m, /<a href="\/saved">Saved<\/a>/);
+      assert.ok(m.indexOf('href="/saved"') < m.indexOf('href="/invites"'), "Saved comes first in the menu");
     }
   }
 });

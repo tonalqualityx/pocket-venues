@@ -34,12 +34,17 @@ const ICONS = {
   lock: `<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>`,
   camera: `<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>`,
   close: `<path d="M6 6l12 12M18 6L6 18"/>`,
+  heart: `<path d="M12 20.5s-8-4.9-8-10.9A4.6 4.6 0 0 1 12 6.8a4.6 4.6 0 0 1 8 2.8c0 6-8 10.9-8 10.9z"/>`,
   paw: `<circle cx="7" cy="10" r="1.7"/><circle cx="11" cy="6.5" r="1.7"/><circle cx="16" cy="7.5" r="1.7"/><circle cx="19" cy="12" r="1.7"/><path d="M8 18c0-3 2.5-5 5-5s4.5 2 4.5 4.5c0 2-2 2.5-4 2s-5.5.5-5.5-1.5z"/>`,
 };
 
+// Icons that are drawn filled as well as outlined (a pressed heart).
+const FILLED = new Set(["heart"]);
+
 export function spriteSheet() {
   const symbols = Object.entries(ICONS)
-    .map(([k, v]) => `<symbol id="i-${k}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${v}</symbol>`)
+    .map(([k, v]) => `<symbol id="i-${k}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${v}</symbol>`
+      + (FILLED.has(k) ? `<symbol id="i-${k}-fill" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${v}</symbol>` : ""))
     .join("");
   return raw(`<svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false"><defs><linearGradient id="g-glow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F2B84B"/><stop offset="1" stop-color="#E58F5A"/></linearGradient>${symbols}</defs></svg>`);
 }
@@ -78,9 +83,32 @@ const firstSentence = (s, n = 150) => {
 
 const distanceText = (p) => (p.distance !== undefined ? ` · ${p.distance} mi` : "");
 
-export function artistCard(a) {
+/**
+ * The save heart: a submit button that belongs to the one shared save form the layout draws for signed-in members
+ * (form="save-form", so it also works inside the browse filter form, where a nested form would be dropped).
+ * It posts save=artist:12 or remove=artist:12 to /save, so it works without JavaScript; public/js/app.js only saves in place.
+ * Drawn only for a signed-in member, only when the page loaded their saved set, and never on their own profile.
+ * `saved` is the Set from savedFor() (null = no heart). variant: "card" (over a card photo), "bar" (phone sticky bar), "hero" (profile page, with a word).
+ */
+export function heartButton(ctx, type, row, saved, variant = "card") {
+  if (!ctx?.user || !saved || !row || row.user_id === ctx.user.id) return "";
+  const key = `${type}:${row.id}`;
+  const on = saved.has(key);
+  const name = on ? `Remove ${row.name} from saved` : `Save ${row.name}`;
+  return html`<span class="heart heart-${variant}"><button class="heart-btn" type="submit" form="save-form" name="${on ? "remove" : "save"}" value="${key}" aria-pressed="${on ? "true" : "false"}" aria-label="${name}" data-heart="${key}" data-name="${row.name}">${icon(on ? "heart-fill" : "heart")}${variant === "hero" ? html`<span class="heart-word" aria-hidden="true">${on ? "Saved" : "Save"}</span>` : ""}</button></span>`;
+}
+
+/** The shared form every heart button points at. Rendered once per page by the layout, for signed-in members only. */
+export function saveForm(ctx) {
+  if (!ctx.user) return "";
+  const u = new URL(ctx.url);
+  u.searchParams.delete("notice");
+  return html`<form id="save-form" method="post" action="/save">${csrfInput(ctx)}<input type="hidden" name="return" value="${u.pathname + u.search}"></form>`;
+}
+
+export function artistCard(a, heart = "") {
   return html`<article class="card card-artist">
-    <div class="card-media">${artistMedia(a)}${a.on_tour ? html`<span class="tag tag-tour">${icon("calendar")}On tour</span>` : ""}</div>
+    <div class="card-media">${artistMedia(a)}${a.on_tour ? html`<span class="tag tag-tour">${icon("calendar")}On tour</span>` : ""}${heart}</div>
     <div class="card-body">
       <h3 class="card-title"><a class="card-link" href="/a/${a.slug}">${a.name}</a></h3>
       <p class="card-meta">${a.place_name}, ${a.place_state}${distanceText(a)}</p>
@@ -91,9 +119,9 @@ export function artistCard(a) {
   </article>`;
 }
 
-export function venueCard(v) {
+export function venueCard(v, heart = "") {
   return html`<article class="card card-venue">
-    <div class="card-media">${venueMedia(v)}</div>
+    <div class="card-media">${venueMedia(v)}${heart}</div>
     <div class="card-body">
       <h3 class="card-title"><a class="card-link" href="/v/${v.slug}">${v.name}</a></h3>
       <p class="card-meta">${label(VENUE_TYPES, v.type)} in ${v.place_name}, ${v.place_state}${distanceText(v)}</p>

@@ -23,7 +23,7 @@ The pieces, if you want them one at a time:
 bash scripts/dev-reset.sh      # fresh local D1: migrate + 40,844 places + demo seed (stop wrangler dev first)
 bash scripts/dev-start.sh      # wrangler dev on 127.0.0.1:8787 in the background (pid in .wrangler/dev.pid)
 node --test tests/             # unit and server tests against the running server (includes the preview gate suite)
-/home/mike/Documents/Wright/.venv-qa/bin/python tests/browser/smoke.py   # Playwright + axe over every page, plus the phone tab bar and Me menus and the browse filter sheet at 390 px, and the Say hello bar and trust line on profile pages (bar visible at 390, hidden at 1440); screenshots to qa/shots/
+/home/mike/Documents/Wright/.venv-qa/bin/python tests/browser/smoke.py   # Playwright + axe over every page, plus the phone tab bar and Me menus and the browse filter sheet at 390 px, and the Say hello bar and trust line on profile pages (bar visible at 390, hidden at 1440), and Saved (hearts, `/saved`, the bar heart); screenshots to qa/shots/
 bash scripts/dev-stop.sh       # stop it
 ```
 
@@ -39,7 +39,7 @@ or open `/join?code=demo-invite-open-door-0001` from the seed. With `DEMO_MODE=t
 
 ```
 wrangler.jsonc          Worker, ASSETS (run_worker_first), D1 DB, send_email EMAIL, cron 13:00 UTC, vars
-migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column), 0004_settings.sql (admin settings and their change log), 0005_last_seen.sql (users.last_seen_at for the admin members list), 0006_suspend.sql (member suspension columns and the admin_log table), 0007_reports_queue.sql (what was done on a resolved report, by whom and the note; indexes for the reports and email log pages), 0008_hello_seen.sql (hellos.seen_at and sender_seen_at for the inbox dots and the Hellos badge), 0009_notifications.sql (users.email_hellos, email_accepts, email_digest, all on, and alerts_card_dismissed_at; an email_log index for the daily notice cap)
+migrations/             0001_init.sql, 0002_hardening.sql (round 1 review fixes), 0003_invites.sql (invites, R2 storage column), 0004_settings.sql (admin settings and their change log), 0005_last_seen.sql (users.last_seen_at for the admin members list), 0006_suspend.sql (member suspension columns and the admin_log table), 0007_reports_queue.sql (what was done on a resolved report, by whom and the note; indexes for the reports and email log pages), 0008_hello_seen.sql (hellos.seen_at and sender_seen_at for the inbox dots and the Hellos badge), 0009_notifications.sql (users.email_hellos, email_accepts, email_digest, all on, and alerts_card_dismissed_at; an email_log index for the daily notice cap), 0010_saves.sql (the private `saves` table behind the hearts)
 src/index.js            router, fetch + scheduled handlers
 src/lib/                html (the one escaping helper), auth, gate (preview wall), body (streamed size limit), images (metadata stripping),
                         cleanup, geo, validate, embeds, art, alerts, queries, email, notices (hello and accept emails, daily cap), dates, invites, turnstile, photos (R2), suspend, adminlog (email.js also takes `force` for the test send)
@@ -47,7 +47,7 @@ src/routes/             one module per area (browse.js: the browse pages, quick 
 public/                 css, js (progressive enhancement; browse.js is the phone filter sheet and its live count), self-hosted fonts (OFL.txt included)
 scripts/                dev-reset/start/stop, places-sql.py, demo-seed.mjs
 seed/                   generated SQL (places.sql, demo.sql)
-tests/                  node:test suites (index.js makes `node --test tests/` work on Node 24+; nav.test.mjs covers the signed-in tab bar and Me menu; trust-line.test.mjs covers the trust line, the Say hello bar and the dashboard checklist links), browser/smoke.py (pages, tab bar, Me menus, the browse filter sheet at 390 px), fixtures/ (real images made by Chromium)
+tests/                  node:test suites (index.js makes `node --test tests/` work on Node 24+; nav.test.mjs covers the signed-in tab bar and Me menu; trust-line.test.mjs covers the trust line, the Say hello bar and the dashboard checklist links; saved.test.mjs covers hearts, `POST /save` and `/saved`), browser/smoke.py (pages, tab bar, Me menus, the browse filter sheet at 390 px), fixtures/ (real images made by Chromium)
 ```
 
 ## Deploy
@@ -66,7 +66,7 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 6. **Launch on a fresh database, never the preview one.** The preview D1 holds the demo seed, including the public demo invite code
    (`demo-invite-open-door-0001`) and its demo accounts. Create a new D1, apply the migrations there, and point `wrangler.jsonc` at it. Never run
    `demo-seed` or `scripts/remote-reset-demo.sh` against it. (As a backstop, invites from demo accounts are refused unless `DEMO_MODE` is `"true"`.)
-7. **Round 2 switches** (details below): apply migrations `0003_invites.sql`, `0004_settings.sql`, `0005_last_seen.sql`, `0006_suspend.sql`, `0007_reports_queue.sql`, `0008_hello_seen.sql` and `0009_notifications.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
+7. **Round 2 switches** (details below): apply migrations `0003_invites.sql`, `0004_settings.sql`, `0005_last_seen.sql`, `0006_suspend.sql`, `0007_reports_queue.sql`, `0008_hello_seen.sql`, `0009_notifications.sql` and `0010_saves.sql`; create the R2 bucket; create a Turnstile widget and set its secret.
 
 ### Round 2 config
 
@@ -162,7 +162,7 @@ for a visible profile or to its owner. Caps: 5 artist and 5 venue profiles per p
 - **Safety and FAQ copy** is written from `research/product-research.md` sections 3 to 5, as general information, not legal advice.
 - **Migrations.** `0001_init.sql` was edited in place to make profile, hello, tour, stop and image ids `AUTOINCREMENT` (a deleted profile's id must never be
   handed to a new one now that hellos and reports outlive profiles). The preview D1 holds demo seed data; a launch starts from a fresh D1 and migrations applied there, and local dev is reset with `scripts/dev-reset.sh`.
-- Not built (per SPEC): maps, saved/heart, reviews, chat, phone verification.
+- Not built (per SPEC): maps, reviews, chat, phone verification.
 
 ## Demo data
 
@@ -187,6 +187,8 @@ https://citadel.becomeindelible.com/tasks/26f87dfc-ac93-4c5d-8965-cf12b94e48d6).
 | Phase 1 build cards (ten) and the phase 2 and 3 planning cards | `docs/full-app-plan.md` (card list in section 11) | the app, as each card says |
 | Email Mike the plan as a page | `docs/full-app-plan.md` | a page emailed to Mike |
 | Full app delivered on the private preview | `docs/full-app-plan.md` | the app |
+
+**Saved.** Members save artists and spaces with a heart (cards, profile pages, the phone Say hello bar) and see them on the private `/saved` page (Artists and Spaces tabs, newest first; Saved is the first link in the Me menu). Hearts post `save=artist:12` or `remove=venue:3` to `POST /save` (origin, session and CSRF checked, 64 KB body, `return` only a local path), work without JavaScript and toggle in place with it. Only visible profiles can be saved or listed (same rules as browse); nobody is ever told, and no count is shown. Migration `0010_saves.sql` is additive; `scripts/dev-reset.sh` applies it. Tests: `tests/saved.test.mjs`; the smoke checks `/saved` and the bar heart with axe at 1440 and 390.
 
 **Account hub.** `/account` (in the Me menu on the desktop header and the phone tab) is a flat list of rows that each open one screen: Name (`/account/name`, edits `users.display_name` with the same 2 to 60 character check as `/welcome`), Email (greyed, "Write to us to change it"), Notifications, Blocked people (`/account/blocked`, each with an Unblock POST that deletes only rows where the blocker is the signed-in member) and Sign out. No migration. Deleting the account and signing out of other devices are not built (plan 6.7). Tests: `tests/account.test.mjs`; the smoke checks the three new pages with axe at 1440 and 390.
 

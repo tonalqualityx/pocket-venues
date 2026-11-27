@@ -4,7 +4,7 @@ import { EMBED_LABEL, EMBED_HEIGHT } from "../lib/embeds.js";
 import { fmtRange } from "../lib/dates.js";
 import { page, NOTICES } from "./layout.js";
 import { tabUrl } from "../lib/tabs.js";
-import { artistMedia, venueMedia, genreChips, icon, demoBadge, trustLine, csrfInput } from "./components.js";
+import { artistMedia, venueMedia, genreChips, icon, demoBadge, trustLine, csrfInput, heartButton } from "./components.js";
 
 const paragraphs = (text) => String(text || "").split(/\n{2,}|\n/).map((p) => p.trim()).filter(Boolean).map((p) => html`<p>${p}</p>`);
 
@@ -47,7 +47,7 @@ function ownerBanner(row, type, ctx) {
   return html`<div class="owner-banner"><div class="wrap"><p>${hidden ? (row.admin_hidden ? "A moderator hid this profile. Only you can see it." : "This profile is hidden. Only you can see it.") : "This is your profile as others see it."} <a href="/dashboard/${type}s/${row.id}/edit">Edit</a></p></div></div>`;
 }
 
-export async function artistProfile(ctx, a, { stops, owner }) {
+export async function artistProfile(ctx, a, { stops, owner, saved = null }) {
   const needs = [];
   if (a.needs_pa) needs.push(a.needs_pa === "own" ? "Brings their own PA" : a.needs_pa === "provided" ? "Needs a PA provided" : "PA either way");
   if (a.needs_power) needs.push("Needs a power outlet");
@@ -66,7 +66,7 @@ export async function artistProfile(ctx, a, { stops, owner }) {
           <p class="hero-place">${icon("pin")}${a.place_name}, ${a.place_state}</p>
           ${genreChips(a.genres, "hero")}
           <p class="hero-facts">${label(LINEUPS, a.lineup)} · ${label(SET_LENGTHS, a.set_length)} · ${label(ORIGINALS, a.originals)}</p>
-          <div class="hero-actions">${helloButtons(ctx, "a", a.slug, owner, `/dashboard/artists/${a.id}/edit`)}${a.on_tour ? html`<a class="btn btn-tour" href="#passing">${icon("calendar")}Passing through soon</a>` : ""}</div>
+          <div class="hero-actions">${helloButtons(ctx, "a", a.slug, owner, `/dashboard/artists/${a.id}/edit`)}${heartButton(ctx, "artist", a, saved, "hero")}${a.on_tour ? html`<a class="btn btn-tour" href="#passing">${icon("calendar")}Passing through soon</a>` : ""}</div>
         </div>
       </div>
     </section>
@@ -104,7 +104,7 @@ export async function artistProfile(ctx, a, { stops, owner }) {
         <p class="rail-meta">${reportLink("artist", a.id)}</p>
       </aside>
     </div>`;
-  const bar = owner ? "" : html`<div class="sticky-bar"><div class="wrap sticky-row"><p class="sticky-text"><strong>${a.name}</strong><span class="muted">${a.place_name}, ${a.place_state}</span></p>${helloButtons(ctx, "a", a.slug, owner, "")}</div></div>`;
+  const bar = owner ? "" : html`<div class="sticky-bar"><div class="wrap sticky-row"><p class="sticky-text"><strong>${a.name}</strong><span class="muted">${a.place_name}, ${a.place_state}</span></p><div class="sticky-actions">${heartButton(ctx, "artist", a, saved, "bar")}${helloButtons(ctx, "a", a.slug, owner, "")}</div></div></div>`;
   return page(ctx, {
     title: a.name,
     description: `${a.name}, ${label(LINEUPS, a.lineup).toLowerCase()} from ${a.place_name}, ${a.place_state}. ${a.bio.slice(0, 120)}`,
@@ -115,7 +115,7 @@ export async function artistProfile(ctx, a, { stops, owner }) {
   });
 }
 
-export async function venueProfile(ctx, v, { owner }) {
+export async function venueProfile(ctx, v, { owner, saved = null }) {
   const offers = v.offers.map((k) => ({ k, text: label(OFFERS, k) }));
   const offerIcon = { food: "food", stay: "bed", pa: "speaker", piano: "piano", parking: "car" };
   const host = String(v.owner_name || "a neighbor").split(" ")[0];
@@ -131,7 +131,7 @@ export async function venueProfile(ctx, v, { owner }) {
           <p class="hero-place hero-place-dark">${icon("pin")}${v.place_name}, ${v.place_state}</p>
           <p class="hosted">Hosted by <strong>${host}</strong></p>
           ${genreChips(v.genres, "venue")}
-          <div class="hero-actions">${helloButtons(ctx, "v", v.slug, owner, `/dashboard/venues/${v.id}/edit`)}</div>
+          <div class="hero-actions">${helloButtons(ctx, "v", v.slug, owner, `/dashboard/venues/${v.id}/edit`)}${heartButton(ctx, "venue", v, saved, "hero")}</div>
         </div>
       </div>
     </section>
@@ -166,7 +166,7 @@ export async function venueProfile(ctx, v, { owner }) {
         <p class="rail-meta">${reportLink("venue", v.id)}</p>
       </aside>
     </div>`;
-  const bar = owner ? "" : html`<div class="sticky-bar"><div class="wrap sticky-row"><p class="sticky-text"><strong>${v.name}</strong><span class="muted">${v.place_name}, ${v.place_state}</span></p>${helloButtons(ctx, "v", v.slug, owner, "")}</div></div>`;
+  const bar = owner ? "" : html`<div class="sticky-bar"><div class="wrap sticky-row"><p class="sticky-text"><strong>${v.name}</strong><span class="muted">${v.place_name}, ${v.place_state}</span></p><div class="sticky-actions">${heartButton(ctx, "venue", v, saved, "bar")}${helloButtons(ctx, "v", v.slug, owner, "")}</div></div></div>`;
   return page(ctx, { title: v.name, description: `${v.name}, a ${label(VENUE_TYPES, v.type).toLowerCase()} in ${v.place_name}, ${v.place_state}. ${v.description.slice(0, 120)}`, body, bar });
 }
 

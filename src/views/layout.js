@@ -1,6 +1,6 @@
 import { html, raw } from "../lib/html.js";
 import { htmlResponse } from "../lib/http.js";
-import { icon, spriteSheet, csrfInput } from "./components.js";
+import { icon, spriteSheet, csrfInput, saveForm } from "./components.js";
 import { unseenAlertCount } from "../lib/alerts.js";
 import { turnstileOn } from "../lib/turnstile.js";
 
@@ -73,13 +73,14 @@ function accountLinks(ctx, counts) {
   return links;
 }
 
-// The "Me" disclosure: Invites, Account, Notifications, Admin (admins only) and Sign out. A plain details element, so it works without JavaScript.
+// The "Me" disclosure: Saved, Invites, Account, Notifications, Admin (admins only) and Sign out. A plain details element, so it works without JavaScript.
 function meMenu(ctx, cls) {
   const p = ctx.url.pathname;
-  const here = under(p, "/invites") || under(p, "/admin") || under(p, "/account");
+  const here = under(p, "/saved") || under(p, "/invites") || under(p, "/admin") || under(p, "/account");
   return html`<details class="me-menu ${cls}" data-me>
     <summary class="me-summary"${here ? raw(' aria-current="page"') : ""}>${icon("user")}<span class="tab-label">Me</span></summary>
     <div class="me-panel">
+      <a href="/saved"${curAttr(ctx, (q) => under(q, "/saved"))}>Saved</a>
       <a href="/invites"${curAttr(ctx, (q) => under(q, "/invites"))}>Invites</a>
       <a href="/account"${curAttr(ctx, (q) => q === "/account" || (under(q, "/account") && !under(q, "/account/notifications")))}>Account</a>
       <a href="/account/notifications"${curAttr(ctx, (q) => under(q, "/account/notifications"))}>Notifications</a>
@@ -96,7 +97,7 @@ function tabBar(ctx, counts) {
     html`<li><a class="tab" href="${href}"${current ? raw(' aria-current="page"') : ""}>${icon(ic)}<span class="tab-label">${label}</span>${badge}</a></li>`;
   const find = counts.ownsVenue && !counts.ownsArtist ? "/artists" : "/venues";
   const findHere = under(p, "/venues") || under(p, "/artists") || under(p, "/passing-through");
-  const meHere = under(p, "/invites") || under(p, "/admin") || under(p, "/account");
+  const meHere = under(p, "/saved") || under(p, "/invites") || under(p, "/admin") || under(p, "/account");
   return html`<nav class="tabbar" aria-label="You"><ul class="tabbar-list">
     ${tab("/dashboard", "home", "Home", p === "/dashboard")}
     ${tab(find, "search", "Find", findHere)}
@@ -156,6 +157,7 @@ ${String(ctx.env.DEMO_MODE) === "true" ? html`<div class="proto-banner" role="no
 ${notice ? html`<div class="wrap"><p class="notice" role="status">${icon("check")}<span>${notice}</span></p></div>` : ""}
 <main id="main" tabindex="-1">${body}</main>
 ${bar}
+${saveForm(ctx)}
 ${ctx.user ? tabBar(ctx, counts) : ""}
 <footer class="site-footer">
   <div class="wrap footer-grid">

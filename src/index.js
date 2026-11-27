@@ -22,6 +22,7 @@ import * as admin from "./routes/admin.js";
 import * as adminReports from "./routes/adminreports.js";
 import * as adminEmail from "./routes/adminemail.js";
 import * as account from "./routes/account.js";
+import * as saved from "./routes/saved.js";
 
 const routes = [];
 function add(method, pattern, handler) {
@@ -101,6 +102,9 @@ add("POST", "/account/blocked/:id/unblock", account.unblock);
 add("GET", "/account/notifications", account.notificationsPage);
 add("POST", "/account/notifications", account.notificationsSave);
 add("POST", "/account/notifications/venues/:id", account.venueAlertsSave);
+
+add("GET", "/saved", saved.savedPage);
+add("POST", "/save", saved.savePost);
 
 add("GET", "/about", pages.aboutPage);
 add("GET", "/safety", pages.safetyPage);

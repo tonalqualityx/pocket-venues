@@ -6,7 +6,8 @@ import { nowIso, addMinutes, fmtRange, isDate, fmtMonthYear } from "../lib/dates
 import { label, CONTACT_METHODS, REPORT_REASONS } from "../lib/options.js";
 import { myArtists, myVenues, artistBySlug, venueBySlug, artistPublicById, venuePublicById, isVisible } from "../lib/queries.js";
 import { page, notFound, errorPage } from "../views/layout.js";
-import { icon, csrfInput, textareaField, textField, selectField, choiceGroup, errorSummary, emptyState, demoBadge, artistMedia, venueMedia, artistCard, venueCard } from "../views/components.js";
+import { icon, csrfInput, textareaField, textField, selectField, choiceGroup, errorSummary, emptyState, demoBadge, artistMedia, venueMedia, artistCard, venueCard, heartButton } from "../views/components.js";
+import { savedFor } from "../lib/saves.js";
 import { artistArt, venueArt } from "../lib/art.js";
 import { mutation, requireUser, idParam, halt } from "./util.js";
 import { notifyHello, later } from "../lib/notices.js";
@@ -324,7 +325,8 @@ export async function helloPage(ctx) {
   const o = otherSide(h, me);
   const closed = h.status === "accepted" ? await connectionClosed(ctx.env, me, o.user_id) : null;
   const other = o.slug ? (o.type === "artist" ? await artistPublicById(ctx.env, h[`${o.side}_id`]) : await venuePublicById(ctx.env, h[`${o.side}_id`])) : null;
-  const card = other && isVisible(other) ? (o.type === "artist" ? artistCard(other) : venueCard(other)) : html`<p class="muted">${o.name} is not showing on the site right now.</p>`;
+  const savedSet = other && isVisible(other) ? await savedFor(ctx, o.type === "artist" ? { artists: [other] } : { venues: [other] }) : null;
+  const card = other && isVisible(other) ? (o.type === "artist" ? artistCard(other, heartButton(ctx, "artist", other, savedSet)) : venueCard(other, heartButton(ctx, "venue", other, savedSet))) : html`<p class="muted">${o.name} is not showing on the site right now.</p>`;
 
   let reveal = "";
   if (h.status === "accepted") {

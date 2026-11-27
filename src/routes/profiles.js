@@ -7,6 +7,7 @@ import { computeAlerts } from "../lib/alerts.js";
 import { GENRE_SET, TRAVEL, LINEUPS, SET_LENGTHS, ORIGINALS, ARTIST_PAY, PA, ACCENTS, VENUE_TYPES, CAPACITY, FORMATS, SOUND, OFFERS, VENUE_PAY, ALERT_RADII } from "../lib/options.js";
 import { artistBySlug, venueBySlug, ownedArtist, ownedVenue, upcomingStopsForArtist, isVisible, tourById, stopsForTour, artistPublicById } from "../lib/queries.js";
 import { notFound } from "../views/layout.js";
+import { savedFor } from "../lib/saves.js";
 import { artistProfile, venueProfile, tourPage } from "../views/profile.js";
 import { artistEditor, venueEditor, artistValuesFromRow, venueValuesFromRow, artistDefaults, venueDefaults } from "../views/forms.js";
 import { ARTIST_TABS, VENUE_TABS, hasTab, tabUrl } from "../lib/tabs.js";
@@ -28,7 +29,7 @@ export async function artistPage(ctx) {
   const owner = !!ctx.user && ctx.user.id === a.user_id;
   if (!isVisible(a) && !owner) return notFound(ctx);
   const stops = await upcomingStopsForArtist(ctx.env, a.id);
-  return artistProfile(ctx, a, { stops: isVisible(a) || owner ? stops : [], owner });
+  return artistProfile(ctx, a, { stops: isVisible(a) || owner ? stops : [], owner, saved: await savedFor(ctx, { artists: [a] }) });
 }
 
 export async function venuePage(ctx) {
@@ -36,7 +37,7 @@ export async function venuePage(ctx) {
   if (!v) return notFound(ctx);
   const owner = !!ctx.user && ctx.user.id === v.user_id;
   if (!isVisible(v) && !owner) return notFound(ctx);
-  return venueProfile(ctx, v, { owner });
+  return venueProfile(ctx, v, { owner, saved: await savedFor(ctx, { venues: [v] }) });
 }
 
 export async function tourViewPage(ctx) {
@@ -270,6 +271,8 @@ export async function artistDelete(ctx) {
   await ctx.env.DB.batch([
     ctx.env.DB.prepare(`UPDATE hellos SET status = 'withdrawn', responded_at = ?2 WHERE status = 'pending' AND ((from_type='artist' AND from_id=?1) OR (to_type='artist' AND to_id=?1))`).bind(a.id, nowIso()),
     ctx.env.DB.prepare(`DELETE FROM artists WHERE id = ? AND user_id = ?`).bind(a.id, ctx.user.id),
+    // Saves have no foreign key to a profile: drop the rows so a reused id can never show up in someone's list.
+    ctx.env.DB.prepare(`DELETE FROM saves WHERE target_type = 'artist' AND target_id = ?1 AND NOT EXISTS (SELECT 1 FROM artists WHERE id = ?1)`).bind(a.id),
   ]);
   await deleteImage(ctx.env, a.image_id);
   return redirect("/dashboard?notice=deleted");
@@ -363,6 +366,7 @@ export async function venueDelete(ctx) {
   await ctx.env.DB.batch([
     ctx.env.DB.prepare(`UPDATE hellos SET status = 'withdrawn', responded_at = ?2 WHERE status = 'pending' AND ((from_type='venue' AND from_id=?1) OR (to_type='venue' AND to_id=?1))`).bind(v.id, nowIso()),
     ctx.env.DB.prepare(`DELETE FROM venues WHERE id = ? AND user_id = ?`).bind(v.id, ctx.user.id),
+    ctx.env.DB.prepare(`DELETE FROM saves WHERE target_type = 'venue' AND target_id = ?1 AND NOT EXISTS (SELECT 1 FROM venues WHERE id = ?1)`).bind(v.id),
   ]);
   await deleteImage(ctx.env, v.image_id);
   return redirect("/dashboard?notice=deleted");

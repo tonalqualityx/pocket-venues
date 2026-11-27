@@ -370,6 +370,7 @@ def main():
             hello_more_menu(browser, states, vp, waiting_hello, "waiting")
             hello_more_menu(browser, states, vp, accepted_hello, "accepted")
         tab_bar_checks(browser, states, v_main)
+        saved_checks(browser, states)
         browse_sheet(browser)
         for vp in VIEWPORTS:
             real_photo_upload(browser, vp)
@@ -521,6 +522,100 @@ def run_inplace_checks(page, name, vp, shot=True):
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
         page.screenshot(path=str(SHOTS / f"{slug}-{vp}.png"), full_page=True)
     print(f"  ok  {label}")
+
+
+def saved_checks(browser, states):
+    """Saved artists and spaces (plan 6.14), signed in as the demo member at 1440 and 390: hearts on browse cards toggle in place,
+    /saved shows both tabs with real cards and is axe clean, the heart sits in the phone Say hello bar, and with JavaScript off
+    the heart is a plain form post that redirects back. Every save made here is removed again at the end."""
+    for vp in VIEWPORTS:
+        print(f"== saved @{vp}")
+        ctx = new_context(browser, vp, states["demo"])
+        pg = ctx.new_page()
+        keys = {}
+        for kind, path in (("artist", "/artists?radius=250"), ("venue", "/venues?radius=250")):
+            go(pg, BASE + path)
+            btn = pg.locator(f"button.heart-btn[data-heart^='{kind}:']").first
+            if btn.count() == 0:
+                fail(f"saved @{vp}: no heart on the {kind} cards")
+                continue
+            key = btn.get_attribute("data-heart")
+            keys[kind] = key
+            box = btn.bounding_box()
+            if not box or box["width"] < 44 or box["height"] < 44:
+                fail(f"saved @{vp}: {kind} card heart under 44 px: {box}")
+            if btn.get_attribute("aria-pressed") != "false" or not (btn.get_attribute("aria-label") or "").startswith("Save "):
+                fail(f"saved @{vp}: {kind} heart should start unpressed with a Save name")
+            before = pg.url
+            btn.click()
+            pg.wait_for_function("(k) => document.querySelector(`button[data-heart='${k}']`).getAttribute('aria-pressed') === 'true'", arg=key)
+            if pg.url != before:
+                fail(f"saved @{vp}: the heart reloaded the page instead of toggling in place")
+            if not (pg.locator(f"button[data-heart='{key}']").first.get_attribute("aria-label") or "").startswith("Remove "):
+                fail(f"saved @{vp}: pressed heart name should start with Remove")
+        if len(keys) < 2:
+            ctx.close()
+            continue
+        check_page(pg, "saved artists", "/saved", vp)
+        check_page(pg, "saved spaces", "/saved?tab=spaces", vp)
+        for tab, kind in (("", "artist"), ("?tab=spaces", "venue")):
+            go(pg, BASE + "/saved" + tab)
+            if pg.locator(f".card-{kind}").count() < 1 or pg.locator(f".card-{kind} button.heart-btn[aria-pressed='true']").count() < 1:
+                fail(f"saved @{vp}: /saved{tab} should list the saved {kind} as a card with a pressed heart")
+        # the heart in the phone Say hello bar, next to Say hello
+        go(pg, BASE + "/saved?tab=spaces")
+        slug = re.search(r'href="/v/([a-z0-9-]+)"', pg.content()).group(1)
+        check_page(pg, "saved venue profile", f"/v/{slug}", vp, shot=(vp == "390"))
+        bar = pg.locator(".sticky-bar")
+        if vp == "390":
+            hb = bar.locator("button.heart-btn")
+            if hb.count() != 1 or not hb.is_visible():
+                fail("saved @390: no visible heart in the Say hello bar")
+            else:
+                hbox, sbox = hb.bounding_box(), bar.locator("a.btn").bounding_box()
+                if hbox["width"] < 44 or hbox["height"] < 44:
+                    fail(f"saved @390: bar heart under 44 px: {hbox}")
+                if hbox["x"] + hbox["width"] > sbox["x"] + 0.5 or abs((hbox["y"] + hbox["height"] / 2) - (sbox["y"] + sbox["height"] / 2)) > 8:
+                    fail(f"saved @390: bar heart is not beside Say hello: {hbox} {sbox}")
+                if hb.get_attribute("aria-pressed") != "true":
+                    fail("saved @390: the saved venue's bar heart should be pressed")
+                run_inplace_checks(pg, "saved bar heart", vp, shot=False)
+        else:
+            if bar.is_visible():
+                fail("saved @1440: the sticky bar should be hidden on desktop")
+            if pg.locator(".hero-actions button.heart-btn").count() != 1 or not pg.locator(".hero-actions button.heart-btn").is_visible():
+                fail("saved @1440: the profile hero should carry a visible heart")
+        # remove everything this run saved, through the Saved page itself
+        for tab in ("", "?tab=spaces"):
+            for _ in range(5):
+                go(pg, BASE + "/saved" + tab)
+                if pg.locator("button.heart-btn").count() == 0:
+                    break
+                with pg.expect_navigation():
+                    pg.locator("button.heart-btn").first.click()
+        for tab, word in (("", "No saved artists yet"), ("?tab=spaces", "No saved spaces yet")):
+            go(pg, BASE + "/saved" + tab)
+            if word not in pg.inner_text("main"):
+                fail(f"saved @{vp}: expected the empty state '{word}' after removing")
+        check_page(pg, "saved empty", "/saved", vp)
+        ctx.close()
+    # without JavaScript the heart is a plain form post that redirects back to the page
+    print("== saved no-js")
+    local = "127.0.0.1" in BASE or "localhost" in BASE
+    ctx = browser.new_context(viewport=VIEWPORTS["1440"], java_script_enabled=False, storage_state=states["demo"], extra_http_headers={"CF-Connecting-IP": fake_ip()} if local else {})
+    pg = ctx.new_page()
+    go(pg, BASE + "/venues?radius=250")
+    btn = pg.locator("button.heart-btn").first
+    key = btn.get_attribute("data-heart")
+    with pg.expect_navigation():
+        btn.click()
+    if "/venues" not in pg.url or pg.locator(f"button[data-heart='{key}']").first.get_attribute("aria-pressed") != "true":
+        fail(f"saved no-js: the heart should save and come back to the list pressed (at {pg.url})")
+    with pg.expect_navigation():
+        pg.locator(f"button[data-heart='{key}']").first.click()
+    if pg.locator(f"button[data-heart='{key}']").first.get_attribute("aria-pressed") != "false":
+        fail("saved no-js: the second press should remove the save")
+    ctx.close()
 
 
 def say_hello_bar(browser, vslug):

@@ -51,6 +51,38 @@
   });
   wide.addEventListener("change", function () { meMenus.forEach(function (m) { m.removeAttribute("open"); }); });
 
+  // Hearts: save or remove in place. Without this the button is a normal form post that redirects back (src/routes/saved.js).
+  // If anything goes wrong we fall back to that normal post, so a heart never silently does nothing.
+  function paintHeart(btn, on) {
+    var name = btn.getAttribute("data-name") || "";
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.setAttribute("aria-label", on ? "Remove " + name + " from saved" : "Save " + name);
+    btn.setAttribute("name", on ? "remove" : "save");
+    var use = btn.querySelector("use");
+    if (use) use.setAttribute("href", on ? "#i-heart-fill" : "#i-heart");
+    var word = btn.querySelector(".heart-word");
+    if (word) word.textContent = on ? "Saved" : "Save";
+  }
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest ? e.target.closest("button[data-heart]") : null;
+    var form = document.getElementById("save-form");
+    if (!btn || !form || !window.fetch || btn.disabled) return;
+    e.preventDefault();
+    var key = btn.getAttribute("data-heart");
+    var body = new URLSearchParams(new FormData(form));
+    body.set(btn.getAttribute("name"), key);
+    btn.disabled = true;
+    fetch(form.action, { method: "POST", body: body, headers: { Accept: "application/json" }, credentials: "same-origin" })
+      .then(function (r) { if (!r.ok) throw new Error("save " + r.status); return r.json(); })
+      .then(function (d) {
+        document.querySelectorAll("button[data-heart]").forEach(function (b) { if (b.getAttribute("data-heart") === key) paintHeart(b, !!d.saved); });
+        btn.disabled = false;
+        // On the Saved page a removed profile leaves the list; reload to show the list as it now is.
+        if (!d.saved && document.querySelector(".saved")) window.location.reload();
+      })
+      .catch(function () { btn.disabled = false; form.requestSubmit ? form.requestSubmit(btn) : form.submit(); });
+  });
+
   // Word and character counters.
   function words(s) { return (s.trim().match(/\S+/g) || []).length; }
   document.querySelectorAll("textarea[data-max-words], textarea[data-max-chars]").forEach(function (ta) {

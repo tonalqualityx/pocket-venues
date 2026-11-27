@@ -874,3 +874,18 @@ button.tour-step:hover { background: var(--sand); }
 .edit-links { display: inline-flex; gap: 14px; flex-wrap: wrap; }
 .edit-link { font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; min-height: 44px; }
 .facts-venue + .edit-links, p.edit-links { margin-bottom: 4px; }
+
+/* ---------- saved: the heart (plan 6.14) ---------- */
+.heart-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; min-height: 44px; padding: 0; border-radius: 999px; border: 2px solid transparent; background: var(--paper); color: var(--clay-dark); font: inherit; font-weight: 600; font-size: 16px; cursor: pointer; transition: background .15s; }
+.heart-btn:hover { background: var(--blush); }
+.heart-btn[aria-pressed="true"] { background: var(--blush); }
+.heart-btn .icon { width: 24px; height: 24px; vertical-align: 0; }
+.heart-card { position: absolute; z-index: 2; top: 18px; right: 18px; }
+.heart-card .heart-btn { box-shadow: 0 1px 4px rgba(42,33,27,.3); }
+.sticky-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.heart-bar .heart-btn { border-color: var(--control); }
+.heart-hero .heart-btn { padding: 0 20px 0 16px; border-color: var(--control); color: var(--ink); }
+.heart-hero .heart-btn .icon { color: var(--clay-dark); }
+.heart-hero { display: none; }
+@media (min-width: 900px) { .heart-hero { display: inline-flex; } }
+.tab-num { font-weight: 500; color: var(--ink-2); font-size: 14px; }

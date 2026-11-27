@@ -168,6 +168,25 @@ export async function upcomingStopsForArtist(env, artistId) {
   return r.results;
 }
 
+/**
+ * A member's saved profiles, newest save first. Same visibility as browse: active, not hidden by a moderator, owner not suspended
+ * (a suspended owner's profiles carry admin_hidden = 2). A saved profile that goes hidden simply drops out, and comes back if it is shown again.
+ */
+export async function savedArtists(env, userId) {
+  const r = await env.DB.prepare(
+    `SELECT ${A_PUBLIC}${A_EXTRA}, ${ON_TOUR} AS on_tour ${A_JOIN} JOIN saves s ON s.target_type = 'artist' AND s.target_id = a.id
+     WHERE s.user_id = ? AND a.status = 'active' AND a.admin_hidden = 0 ORDER BY s.created_at DESC, s.rowid DESC`
+  ).bind(today(), userId).all();
+  return r.results.map(shape);
+}
+export async function savedVenues(env, userId) {
+  const r = await env.DB.prepare(
+    `SELECT ${V_PUBLIC}${V_EXTRA} ${V_JOIN} JOIN saves s ON s.target_type = 'venue' AND s.target_id = v.id
+     WHERE s.user_id = ? AND v.status = 'active' AND v.admin_hidden = 0 ORDER BY s.created_at DESC, s.rowid DESC`
+  ).bind(userId).all();
+  return r.results.map(shape);
+}
+
 export async function profilesForOwner(env, userId) {
   const [artists, venues] = await Promise.all([myArtists(env, userId), myVenues(env, userId)]);
   return { artists, venues };

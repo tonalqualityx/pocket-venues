@@ -19,8 +19,8 @@ Full detail in `docs/inventory.md` (as of 2026-11-25, before phase 1). In short:
 
 **Phase 1 is built** (2026-11-25 to 26, commits `e071076` to `c2b1de6`): signed-in navigation, the dashboard, the hellos inbox and hello page, hello and accept emails with the notification settings screen and the alerts set-up card, the account page with blocked people, and the admin home, members, settings, suspend and restore, action log, reports queue and email log. The gate is green on `c2b1de6`: 241 tests and 154 page checks. Things a phase 2 card needs to know:
 
-- Migrations `0005` to `0009` are committed but not applied to the preview database. The next free number is `0010`. The phase 3 final pass applies them all with the redeploy.
-- The Me menu (`meMenu()` in `src/views/layout.js`) holds Invites, Account, Notifications, Admin and Sign out. Saved joins it with card 2.5.
+- Migrations `0005` to `0009` are committed but not applied to the preview database. `0010` is used by saves (card 2.5); the next free number is `0011`. The phase 3 final pass applies them all with the redeploy.
+- The Me menu (`meMenu()` in `src/views/layout.js`) holds Invites, Account, Notifications, Admin and Sign out. Saved joins it with card 2.5 (built: it is the first link).
 - The dashboard's Getting started steps and each profile card's checklist live in `src/routes/dashboard.js`. Links ending `#alerts` open the venue editor at the top, because the editor has no alerts anchor; card 2.1 fixes that with its Touring alerts tab.
 - Report actions post to one route, `/admin/reports/:id/act`. The one-line glosses are `REPORT_GLOSS` in `src/lib/options.js`; the public report form does not show them yet (card 2.7).
 - A suspended member's profiles and tours carry `admin_hidden = 2`; restore clears only the 2s. Any new public list (Saved, the trust line's "Invited by") must leave out hidden and suspended members the same way the browse queries do.
@@ -308,7 +308,7 @@ Suspending a member: their sessions end, sign-in answers like any unknown addres
 
 ## 8. Data model changes
 
-New migrations, one per card that needs one. Each takes the next free number in the order the cards land. Phase 1 used `0005` to `0009`; phase 2 and 3 names carry `NNNN` and start at `0010`. Nothing drops a table or a column. Every migration runs on the preview database only after `qa.sh` is green.
+New migrations, one per card that needs one. Each takes the next free number in the order the cards land. Phase 1 used `0005` to `0009`; `0010` is `0010_saves.sql`; the other phase 2 and 3 names carry `NNNN` and start at `0011`. Nothing drops a table or a column. Every migration runs on the preview database only after `qa.sh` is green.
 
 | Migration | Card (phase) | Changes |
 |---|---|---|
@@ -318,7 +318,7 @@ New migrations, one per card that needs one. Each takes the next free number in 
 | `0008_hello_seen.sql` | Hellos inbox (1, built) | `hellos.seen_at` (recipient opened it), `hellos.sender_seen_at` (sender saw the answer) |
 | `0009_notifications.sql` | Email notices (1, built) | `users.email_hellos`, `users.email_accepts`, `users.email_digest` (all 1), `users.alerts_card_dismissed_at` |
 | `NNNN_onboarding.sql` | Onboarding (2.2) | `users.onboarded_at`; draft profiles use the existing `status` with a new value `draft`, shown only to the owner |
-| `NNNN_saves.sql` | Saved (2.5) | table `saves` (user_id, target_type, target_id, created_at; primary key on all three but the date) |
+| `0010_saves.sql` | Saved (2.5, built) | table `saves` (user_id, target_type, target_id, created_at; primary key on all three but the date) |
 | `NNNN_medium.sql` | Medium (3) | `artists.medium` TEXT NOT NULL DEFAULT 'music' (music, comedy, theatre, spoken_word, other) |
 
 Settings in section 7.2 need no migration (key and value rows). The map needs no table: it draws `places` lat and lng over a US outline SVG generated once by a script from the Census cartographic boundary file (public domain, in the repo as data, not a package).
