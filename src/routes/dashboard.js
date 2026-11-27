@@ -68,8 +68,10 @@ export async function dashboardPage(ctx) {
       <div class="panel-grid">
         <section aria-labelledby="cl-h"><h3 class="h4" id="cl-h">Make it stronger</h3>${checklist(artistChecklist(a, tours))}</section>
         <section aria-labelledby="tr-h"><h3 class="h4" id="tr-h">${icon("calendar")}Passing through</h3>
-          ${tours.length ? html`<ul class="tourlist">${tours.map((t) => html`<li><div><p><a href="/t/${t.id}"><strong>${t.title}</strong></a> ${t.status === "live" ? "" : html`<span class="badge badge-muted">Hidden</span>`}</p><p class="muted small">${t.upcoming ? `${t.upcoming} upcoming ${t.upcoming === 1 ? "stop" : "stops"}, first ${fmtDay(t.first_from)}` : "All dates have passed"}</p></div><a class="btn btn-ghost" href="/dashboard/tours/${t.id}/edit">Edit</a></li>`)}</ul>` : html`<p class="muted">Going on the road? Post your dates and venues near your route get a heads up.</p>`}
-          <p><a class="btn btn-tour" href="/dashboard/tours/new?artist=${a.id}">${icon("plus")}Post a tour</a></p>
+          ${tours.length
+            ? html`<ul class="tourlist">${tours.map((t) => html`<li><div><p><a href="/t/${t.id}"><strong>${t.title}</strong></a> ${t.status === "live" ? "" : html`<span class="badge badge-muted">Hidden</span>`}</p><p class="muted small">${t.upcoming ? `${t.upcoming} upcoming ${t.upcoming === 1 ? "stop" : "stops"}, first ${fmtDay(t.first_from)}` : "All dates have passed"}</p></div><a class="btn btn-ghost" href="/dashboard/tours/${t.id}/edit">Edit</a></li>`)}</ul>
+              <p><a class="btn btn-tour" href="/dashboard/tours/new?artist=${a.id}">${icon("plus")}Post a tour</a></p>`
+            : emptyState({ title: "No tours posted", text: "Going on the road? Post your dates and venues near your route get a heads up.", action: html`<a class="btn btn-primary" href="/dashboard/tours/new?artist=${a.id}">Post a tour</a>` })}
         </section>
       </div></article>`;
   } else {
@@ -219,12 +221,12 @@ export async function alertsPage(ctx) {
       ? html`<ul class="alert-settings">${alertVenues.map((v) => html`<li><span><strong>${v.name}</strong> · ${v.alerts_paused ? "paused" : "on"} · within ${v.alert_radius} miles${v.alert_genres.length ? ` · ${v.alert_genres.slice(0, 3).join(", ")}${v.alert_genres.length > 3 ? " +" + (v.alert_genres.length - 3) : ""}` : " · all genres"}</span>
           <span class="alert-set-actions"><form class="inline" method="post" action="/dashboard/venues/${v.id}/pause">${csrfInput(ctx)}<input type="hidden" name="paused" value="${v.alerts_paused ? "0" : "1"}"><button class="btn btn-link" type="submit">${v.alerts_paused ? "Resume" : "Pause"}</button></form><a class="btn btn-link" href="/account/notifications#venue-${v.id}">Settings</a></span></li>`)}</ul>`
       : venues.length
-        ? (ctx.user.alerts_card_dismissed_at ? html`<p class="muted">Touring alerts are off for your spaces. You can turn them on in <a href="/account/notifications">notification settings</a>.</p>` : "")
+        ? (ctx.user.alerts_card_dismissed_at ? emptyState({ title: "Touring alerts are off", text: "Turn them on and artists passing near your space show up here, and in a daily email.", action: html`<a class="btn btn-primary" href="/account/notifications#venue-${venues[0].id}">Turn on touring alerts</a>` }) : "")
         : html`<div class="coach">${icon("bell")}<div><h2 class="h4">Get told when artists pass near you</h2><p>Touring alerts are for spaces. List yours and we will tell you when someone is on the road nearby.</p><p><a class="btn btn-primary btn-pine" href="/dashboard/venues/new">List your space first</a></p></div></div>`}
     ${groups.length
       ? html`${[...weeks.entries()].map(([k, items]) => html`<section class="alert-week" aria-labelledby="w-${k}"><h2 class="h4 week-h" id="w-${k}">${k === t0 ? "This week" : `Week of ${fmtDay(k)}`}</h2>${items.map(row)}</section>`)}${more}`
       : alertVenues.length
-        ? emptyState({ title: "No one is passing through yet", text: "Artists post their routes here. When someone plans a stop near you, it shows up in this list and in a daily email." })
+        ? emptyState({ title: "No one is passing through yet", text: "Artists post their routes here. When someone plans a stop near you, it shows up in this list and in a daily email.", action: html`<a class="btn btn-primary btn-pine" href="/passing-through">See tours on the road</a>` })
         : ""}
   </section>`;
   return page(ctx, { title: "Touring alerts", body, noindex: true });

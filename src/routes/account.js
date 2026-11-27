@@ -9,7 +9,7 @@ import { Fields } from "../lib/validate.js";
 import { computeAlerts } from "../lib/alerts.js";
 import { myVenues, ownedVenue } from "../lib/queries.js";
 import { page, notFound } from "../views/layout.js";
-import { csrfInput, checkField, choiceGroup, genreOptions, errorSummary, icon, textField } from "../views/components.js";
+import { csrfInput, checkField, choiceGroup, genreOptions, errorSummary, icon, textField, emptyState } from "../views/components.js";
 import { mutation, requireUser, idParam } from "./util.js";
 
 /** The member's email switches, in screen order. key = the users column. */
@@ -170,7 +170,7 @@ export async function blockedPage(ctx) {
     ${results.length
       ? html`<ul class="settings-list" data-blocked-list>${results.map((b) => html`<li class="settings-row" data-blocked="${b.id}"><span class="settings-title">${b.name || "A member"}</span>
           <form class="inline" method="post" action="/account/blocked/${b.id}/unblock">${csrfInput(ctx)}<button class="btn btn-quiet" type="submit" aria-label="Unblock ${b.name || "this member"}">Unblock</button></form></li>`)}</ul>`
-      : html`<p class="empty muted" data-blocked-empty>You have not blocked anyone.</p>`}
+      : emptyState({ title: "You have not blocked anyone", text: "People you block show up here, and you can unblock them. You can block someone from the hello page.", attrs: "data-blocked-empty", action: html`<a class="btn btn-primary" href="/account">Back to Account</a>` })}
   </section>`;
   return page(ctx, { title: "Blocked people", body, noindex: true });
 }

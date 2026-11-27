@@ -22,7 +22,7 @@ Full detail in `docs/inventory.md` (as of 2026-11-25, before phase 1). In short:
 - Migrations `0005` to `0009` are committed but not applied to the preview database. `0010` is used by saves (card 2.5) and `0011` by onboarding (card 2.2, built: draft profiles are `status = 'draft'`, and every new public list must keep to `status = 'active'`); the next free number is `0012`. The phase 3 final pass applies them all with the redeploy.
 - The Me menu (`meMenu()` in `src/views/layout.js`) holds Invites, Account, Notifications, Admin and Sign out. Saved joins it with card 2.5 (built: it is the first link).
 - The dashboard's Getting started steps and each profile card's checklist live in `src/routes/dashboard.js`. Links ending `#alerts` open the venue editor at the top, because the editor has no alerts anchor; card 2.1 fixes that with its Touring alerts tab.
-- Report actions post to one route, `/admin/reports/:id/act`. The one-line glosses are `REPORT_GLOSS` in `src/lib/options.js`; the public report form does not show them yet (card 2.7).
+- Report actions post to one route, `/admin/reports/:id/act`. The one-line glosses are `REPORT_GLOSS` in `src/lib/options.js`; the public report form shows the same gloss under each reason (card 2.7).
 - A suspended member's profiles and tours carry `admin_hidden = 2`; restore clears only the 2s. Any new public list (Saved, the trust line's "Invited by") must leave out hidden and suspended members the same way the browse queries do.
 - `/admin/invites` still shows "Allow inviting" for a suspended member; the server refuses it. Left for the phase 3 final pass.
 - Real email delivery on the preview is unproven; the admin test send is the way to prove it.

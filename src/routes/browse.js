@@ -117,15 +117,29 @@ function headline(kind, total, radius, c) {
 
 const wider = (radius) => RADII.find((r) => r > radius) || null;
 
-function emptyFor(kind, ctx, c, radius) {
+/** No results: what happened, why and what next, with one button. A wider radius first; with none left, clearing the filters; with none on, the next step for the member. */
+function emptyFor(kind, ctx, c, radius, activeFilters = 0) {
   const w = wider(radius);
-  const href = `/${kind === "passing" ? "passing-through" : kind}?near=${encodeURIComponent(placeLabel(c))}&radius=${w || radius}`;
+  const path = `/${kind === "passing" ? "passing-through" : kind}`;
+  const near = encodeURIComponent(placeLabel(c));
   const what = kind === "venues" ? "spaces" : kind === "artists" ? "artists" : "tours";
-  return emptyState({
-    title: `No ${what} within ${radius} miles yet`,
-    text: w ? `Try ${w} miles, or take a filter off. New profiles are added every week.` : "Take a filter off, or try a different town. New profiles are added every week.",
-    action: html`<p>${w ? html`<a class="btn btn-primary" href="${href}">Try ${w} miles</a> ` : ""}<a class="btn btn-ghost" href="${kind === "venues" ? "/dashboard/venues/new" : "/dashboard/artists/new"}">${kind === "venues" ? "Add your space" : "Add your profile"}</a></p>`,
-  });
+  const more = "New profiles are added every week.";
+  let text;
+  let action;
+  if (w) {
+    text = activeFilters ? `Try ${w} miles, or take a filter off. ${more}` : `Try ${w} miles. ${more}`;
+    action = html`<a class="btn btn-primary" href="${path}?near=${near}&amp;radius=${w}">Try ${w} miles</a>`;
+  } else if (activeFilters) {
+    text = `Take a filter off, or try a different town. ${more}`;
+    action = html`<a class="btn btn-primary" href="${path}?near=${near}&amp;radius=${radius}">Clear filters</a>`;
+  } else if (kind === "passing") {
+    text = "Artists post their routes as they plan them. Try a different town, or look at artists near you.";
+    action = html`<a class="btn btn-primary" href="/artists?near=${near}&amp;radius=${radius}">Find an artist</a>`;
+  } else {
+    text = `Try a different town. ${more}`;
+    action = kind === "venues" ? html`<a class="btn btn-primary" href="/dashboard/venues/new">Add your space</a>` : html`<a class="btn btn-primary" href="/dashboard/artists/new">Add your profile</a>`;
+  }
+  return emptyState({ title: `No ${what} within ${radius} miles yet`, text, action });
 }
 
 function baseParams(c, radius, extra = {}) {
@@ -187,7 +201,7 @@ export async function venuesPage(ctx) {
         <div class="results">
           ${headline("venues", res.total, radius, c)}
           <p class="muted small">We show towns, never street addresses. Nearest first.</p>
-          ${res.items.length ? html`<div class="grid">${res.items.map((v) => venueCard(v, heartButton(ctx, "venue", v, saved)))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("venues", ctx, c, radius)}
+          ${res.items.length ? html`<div class="grid">${res.items.map((v) => venueCard(v, heartButton(ctx, "venue", v, saved)))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("venues", ctx, c, radius, active)}
         </div>
       </div>
     </form>
@@ -225,7 +239,7 @@ export async function artistsPage(ctx) {
         <div class="results">
           ${headline("artists", res.total, radius, c)}
           <p class="muted small">Nearest first. Every artist lives in or near the town shown.</p>
-          ${res.items.length ? html`<div class="grid">${res.items.map((a) => artistCard(a, heartButton(ctx, "artist", a, saved)))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("artists", ctx, c, radius)}
+          ${res.items.length ? html`<div class="grid">${res.items.map((a) => artistCard(a, heartButton(ctx, "artist", a, saved)))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("artists", ctx, c, radius, active)}
         </div>
       </div>
     </form>
@@ -303,7 +317,7 @@ export async function passingPage(ctx) {
         <div class="results">
           ${headline("passing", res.total, radius, c)}
           <p class="muted small">Soonest first. Only future dates show.</p>
-          ${res.items.length ? html`<div class="stopgrid">${res.items.map((s) => stopCard(s))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("passing", ctx, c, radius)}
+          ${res.items.length ? html`<div class="stopgrid">${res.items.map((s) => stopCard(s))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("passing", ctx, c, radius, active)}
         </div>
       </div>
     </form>
@@ -403,8 +417,10 @@ export async function homePage(ctx) {
 
   <section class="wrap section" aria-labelledby="new-h">
     <div class="band-head"><h2 class="h2" id="new-h">Recently added near ${placeLabel(c)}</h2></div>
-    <div class="rail">${newVenues.map((v) => venueCard(v, heartButton(ctx, "venue", v, saved)))}${newArtists.map((a) => artistCard(a, heartButton(ctx, "artist", a, saved)))}</div>
-    <p class="rail-more"><a class="btn btn-ghost" href="/venues">Browse all venues</a> <a class="btn btn-ghost" href="/artists">Browse all artists</a></p>
+    ${newVenues.length + newArtists.length
+      ? html`<div class="rail">${newVenues.map((v) => venueCard(v, heartButton(ctx, "venue", v, saved)))}${newArtists.map((a) => artistCard(a, heartButton(ctx, "artist", a, saved)))}</div>
+    <p class="rail-more"><a class="btn btn-ghost" href="/venues">Browse all venues</a> <a class="btn btn-ghost" href="/artists">Browse all artists</a></p>`
+      : emptyState({ title: `No profiles within 100 miles of ${placeLabel(c)} yet`, text: "New profiles are added every week. Look further out to see who is around.", action: html`<a class="btn btn-primary" href="/venues?near=${encodeURIComponent(placeLabel(c))}&amp;radius=250">Look within 250 miles</a>` })}
   </section>
 
   <section class="band band-dusk" aria-labelledby="trust-h">

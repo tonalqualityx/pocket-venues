@@ -120,7 +120,8 @@ export async function adminMembers(ctx) {
       </table></div>${pagination(base, cur, pages)}`
       : emptyState({
           title: fkey === "suspended" && !q ? "Nobody is suspended" : "No members found",
-          text: fkey === "suspended" && !q ? "Suspended members show up here. Suspend a member from their member page." : "Try a different name or email, or pick All.",
+          text: fkey === "suspended" && !q ? "Suspended members show up here. Suspend a member from their member page." : "Nothing matches that name or email. Try a different one, or list everyone.",
+          action: html`<a class="btn btn-primary" href="/admin/members">${fkey === "suspended" && !q ? "See all members" : "Clear the search"}</a>`,
         })}
   </section>`;
   return page(ctx, { title: "Members", body, noindex: true });
@@ -173,13 +174,13 @@ export async function adminMember(ctx) {
       ${u.is_admin ? "" : act("pause-tree", "Pause inviting for this member and everyone they invited")}</p>
     ${suspendSection(ctx, u)}
     <h2 class="h3">Invited</h2>
-    ${invitees.results.length ? html`<ul>${invitees.results.map((x) => html`<li><a href="/admin/members/${x.id}">${who(x)}</a></li>`)}</ul>` : html`<p class="muted">Nobody yet.</p>`}
+    ${invitees.results.length ? html`<ul>${invitees.results.map((x) => html`<li><a href="/admin/members/${x.id}">${who(x)}</a></li>`)}</ul>` : emptyState({ size: "small", title: "No one invited yet", text: "People this member invites show up here.", action: html`<a class="btn btn-primary" href="/admin/invites">See all invites</a>` })}
     <h2 class="h3">Profiles</h2>
-    ${artists.results.length + venues.results.length ? html`<ul>${artists.results.map((p) => profile("artist", p))}${venues.results.map((p) => profile("venue", p))}</ul>` : html`<p class="muted">No profiles yet.</p>`}
+    ${artists.results.length + venues.results.length ? html`<ul>${artists.results.map((p) => profile("artist", p))}${venues.results.map((p) => profile("venue", p))}</ul>` : emptyState({ size: "small", title: "No profiles yet", text: "Live and hidden profiles show up here. A draft stays private to its owner until it is published.", action: html`<a class="btn btn-primary" href="/admin/members">Back to members</a>` })}
     <h2 class="h3">Reports against their profiles and tours</h2>
-    ${against.results.length ? html`<ul>${against.results.map((x) => report(x, html` from ${x.reporter_email}`))}</ul>` : html`<p class="muted">None.</p>`}
+    ${against.results.length ? html`<ul>${against.results.map((x) => report(x, html` from ${x.reporter_email}`))}</ul>` : emptyState({ size: "small", title: "No reports against them", text: "Reports about their profiles or tours show up here.", action: html`<a class="btn btn-primary" href="/admin/reports">Open reports</a>` })}
     <h2 class="h3">Reports they filed</h2>
-    ${filedBy.results.length ? html`<ul>${filedBy.results.map((x) => report(x, ""))}</ul>` : html`<p class="muted">None.</p>`}
+    ${filedBy.results.length ? html`<ul>${filedBy.results.map((x) => report(x, ""))}</ul>` : emptyState({ size: "small", title: "No reports filed", text: "Reports this member sends in show up here.", action: html`<a class="btn btn-primary" href="/admin/reports">Open reports</a>` })}
     <p><a href="/admin/reports">Open the reports page</a> to act on a report.</p>
   </section>`;
   return page(ctx, { title: name, body, noindex: true });
@@ -319,7 +320,7 @@ export async function adminLog(ctx) {
             <p class="muted small"><time datetime="${x.created_at}">${stamp(x.created_at)}</time></p>
           </li>`;
         })}</ol>${pagination(new URLSearchParams(), cur, pages)}`
-      : emptyState({ title: "No admin actions yet", text: "Suspending, restoring, hiding, dismissing, invite changes and setting changes show up here." })}
+      : emptyState({ title: "No admin actions yet", text: "Suspending, restoring, hiding, dismissing, invite changes and setting changes show up here as they happen.", action: html`<a class="btn btn-primary" href="/admin">Back to admin home</a>` })}
   </section>`;
   return page(ctx, { title: "Action log", body, noindex: true });
 }
@@ -353,7 +354,7 @@ export async function adminInvites(ctx) {
             ${st === "waiting" ? html`<div class="hello-actions"><form class="inline" method="post" action="/admin/invites/${x.id}/revoke">${csrfInput(ctx)}<button class="btn btn-ghost" type="submit">Withdraw</button></form></div>` : ""}
           </article>`;
         })}</div>`
-      : html`<p class="muted">No invites yet.</p>`}
+      : emptyState({ title: "No invites yet", text: "Invites members make show up here, and you can withdraw one that is still waiting.", action: inviteOnly(ctx.env, ctx.settings) ? html`<a class="btn btn-primary" href="/invites">Make an invite</a>` : html`<a class="btn btn-primary" href="/admin">Back to admin home</a>` })}
     <h2 class="h3">Members and who invited them</h2>
     <div class="table-wrap"><table class="table">
       <caption class="sr">Members, who invited each, and whether they can invite</caption>

@@ -3,7 +3,7 @@ import { rateLimit } from "../lib/auth.js";
 import { redirect } from "../lib/http.js";
 import { Fields } from "../lib/validate.js";
 import { nowIso, addMinutes, fmtRange, isDate, fmtMonthYear } from "../lib/dates.js";
-import { label, CONTACT_METHODS, REPORT_REASONS } from "../lib/options.js";
+import { label, CONTACT_METHODS, REPORT_REASONS, REPORT_GLOSS } from "../lib/options.js";
 import { myArtists, myVenues, artistBySlug, venueBySlug, artistPublicById, venuePublicById, isVisible } from "../lib/queries.js";
 import { page, notFound, errorPage } from "../views/layout.js";
 import { icon, csrfInput, textareaField, textField, selectField, choiceGroup, errorSummary, emptyState, demoBadge, artistMedia, venueMedia, artistCard, venueCard, heartButton } from "../views/components.js";
@@ -35,11 +35,12 @@ const visibleOnly = (mine) => mine.filter((p) => isVisible(p.row));
 
 async function composer(ctx, { t, mine, values, errors = {}, status = 200 }) {
   const opts = Object.fromEntries(mine.map((p) => [`${p.short}:${p.row.id}`, `${p.row.name} (${p.type})`]));
-  const media = t.type === "artist" ? artistMedia(t.row) : venueMedia(t.row);
+  // The profile being written to, as the same card browse and saved use. target() only resolves a live, visible profile, and the card shows public fields only.
+  const card = t.type === "artist" ? artistCard(t.row) : venueCard(t.row);
   const body = html`<section class="wrap narrow section">
     <p class="crumbs"><a href="/${t.short === "a" ? "a" : "v"}/${t.row.slug}">${t.row.name}</a> / Say hello</p>
     <h1 class="h2">Say hello to ${t.row.name}</h1>
-    <div class="hello-target"><div class="hello-art">${media}</div><p class="muted">${t.row.place_name}, ${t.row.place_state}. Nothing is shared with ${t.row.name} until they say yes.</p></div>
+    <div class="hello-target" data-hello-target>${card}<p class="muted hello-target-note">Nothing is shared with ${t.row.name} until they say yes.</p></div>
     <form class="stack" method="post" action="/hello/new" novalidate>
       ${csrfInput(ctx)}
       <input type="hidden" name="to" value="${t.short}:${t.row.slug}">
@@ -51,7 +52,7 @@ async function composer(ctx, { t, mine, values, errors = {}, status = 200 }) {
         ${textField({ name: "date_from", label: "Earliest date", type: "date", value: values.date_from || "", optional: true, error: errors.date_from })}
         ${textField({ name: "date_to", label: "Latest date", type: "date", value: values.date_to || "", optional: true, error: errors.date_to })}
       </div>
-      <div class="lock-note">${icon("shield")}<p>Keep your address and phone number to yourself until you have talked and feel comfortable. New here? Read the <a href="/safety">safety guide</a>.</p></div>
+      <div class="lock-note">${icon("shield")}<p>Keep contact on Pocket Venues until you are comfortable. <a href="/safety">Read the safety guide</a>.</p></div>
       <div class="form-actions"><button class="btn btn-primary" type="submit">Send hello</button><a class="btn btn-ghost" href="/${t.short === "a" ? "a" : "v"}/${t.row.slug}">Cancel</a></div>
     </form>
   </section>`;
@@ -264,18 +265,29 @@ export async function helloListPage(ctx) {
     </a></article>`;
   };
 
-  const empty = {
-    waiting: ["No hellos waiting", "When someone wants to connect, their note shows up here. You decide what happens next."],
-    accepted: ["Nothing accepted yet", "Hellos that turned into a connection live here, with contact details for both sides."],
-    sent: ["You have no hellos out", "Find someone you would like to play with or host, and say hello from their profile."],
-    closed: ["Nothing closed", "Hellos that were answered with Not this time, or withdrawn, are kept here."],
-  }[tab];
+  // Every tab says what happened, why and what next, with one button.
+  let empty = null;
+  if (!r.results.length) {
+    const inbox = { href: "/dashboard/hellos", text: "See waiting hellos" };
+    let find = { href: "/artists", text: "Find an artist" };
+    if (tab === "sent") {
+      const [a, v] = await Promise.all([myArtists(ctx.env, me), myVenues(ctx.env, me)]);
+      if (a.length && !v.length) find = { href: "/venues", text: "Find a venue" };
+    }
+    const spec = {
+      waiting: ["No hellos waiting", "Hellos people send you show up here. A fuller profile helps people find you.", { href: "/dashboard", text: "Go to your dashboard" }],
+      accepted: ["Nothing accepted yet", "When a hello is accepted, contact details for both sides show up here. Hellos still waiting for an answer are in Waiting and Sent.", inbox],
+      sent: ["You have no hellos out", "Hellos you send wait here until the other side answers. Open a profile and say hello from there.", find],
+      closed: ["Nothing closed", "Hellos answered with Not this time, or withdrawn, are kept here. None have been so far.", inbox],
+    }[tab];
+    empty = emptyState({ title: spec[0], text: spec[1], action: html`<a class="btn btn-primary" href="${spec[2].href}">${spec[2].text}</a>` });
+  }
   const tabs = HELLO_TABS.map((t) => html`<li><a class="tab" href="/dashboard/hellos${t === "waiting" ? "" : `?tab=${t}`}" ${tab === t ? raw('aria-current="page"') : ""}>${TAB_LABEL[t]}${c[t] ? html` <span class="count"><span class="sr">${c[t]}</span><span aria-hidden="true">${c[t]}</span></span>` : ""}</a></li>`);
   const body = html`<section class="wrap narrow-wide section">
     <h1 class="h1">Hellos</h1>
     <nav class="tabs" aria-label="Hellos"><ul>${tabs}</ul></nav>
     <p class="muted">Contact details only appear after someone accepts. Not this time is always a fine answer.</p>
-    ${r.results.length ? html`<div class="hello-list">${r.results.map(row)}</div>` : emptyState({ title: empty[0], text: empty[1], action: html`<p><a class="btn btn-primary" href="/venues">Find a venue</a> <a class="btn btn-ghost" href="/artists">Find an artist</a></p>` })}
+    ${r.results.length ? html`<div class="hello-list">${r.results.map(row)}</div>` : empty}
   </section>`;
   return page(ctx, { title: "Hellos", body, noindex: true });
 }
@@ -519,7 +531,7 @@ export async function reportPage(ctx, errors = {}, values = {}) {
     <form class="stack" method="post" action="/report" novalidate>
       ${csrfInput(ctx)}<input type="hidden" name="type" value="${type}"><input type="hidden" name="id" value="${id}">
       ${errorSummary(errors)}
-      ${choiceGroup({ name: "reason", legend: "What is going on?", options: REPORT_REASONS, value: values.reason || "", error: errors.reason, cls: "choices-stack" })}
+      ${choiceGroup({ name: "reason", legend: "What is going on?", options: REPORT_REASONS, value: values.reason || "", error: errors.reason, cls: "choices-stack", hints: REPORT_GLOSS })}
       ${textareaField({ name: "details", label: "Anything else we should know", value: values.details || "", chars: 500, rows: 4, optional: true, error: errors.details })}
       <p class="small">In an emergency, call 911. Our <a href="/safety">safety guide</a> has more help.</p>
       <div class="form-actions"><button class="btn btn-primary" type="submit">Send report</button><a class="btn btn-ghost" href="/dashboard">Cancel</a></div>

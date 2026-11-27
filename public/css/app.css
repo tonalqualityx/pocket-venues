@@ -192,7 +192,9 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .tone-artist input:checked + span { background: var(--plum); border-color: var(--plum); }
 .tone-venue input:checked + span { background: var(--pine); border-color: var(--pine); }
 .choice input:focus-visible + span { outline: 3px solid var(--pine); outline-offset: 2px; }
-.choices-stack .choice-row { flex-direction: column; align-items: flex-start; }
+.choices-stack .choice-row { flex-direction: column; align-items: flex-start; gap: 12px; }
+.choice-item { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.choice-hint { margin: 0 0 0 16px; font-size: 14px; color: var(--ink-2); max-width: 60ch; }
 .field-check { margin-bottom: 8px; }
 .check { display: flex; gap: 12px; align-items: center; min-height: 44px; font-weight: 500; cursor: pointer; }
 .check input { width: 24px; height: 24px; accent-color: var(--clay); flex: none; margin: 0; }
@@ -402,6 +404,16 @@ html.sheet-lock { overflow: hidden; }
 .empty { background: var(--sand); border-radius: 16px; padding: 28px; max-width: 640px; }
 .empty-title { font-family: var(--display); font-size: 24px; font-weight: 600; margin-bottom: 8px; }
 .empty p { margin-bottom: 12px; }
+.empty > :last-child { margin-bottom: 0; }
+.empty-sm { padding: 16px 18px; margin-bottom: 16px; }
+.empty-sm .empty-title { font-size: 18px; margin-bottom: 4px; }
+.hello-target { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; max-width: 460px; }
+.hello-target .card { flex-direction: row; align-items: stretch; }
+.hello-target .card-media { flex: none; width: 104px; padding: 10px; }
+.hello-target .card-body { padding: 10px 14px 10px 4px; gap: 4px; justify-content: center; }
+.hello-target .card-title { font-size: 18px; }
+.hello-target .card-text, .hello-target .card-foot, .hello-target .chips { display: none; }
+.hello-target-note { margin: 0; }
 .stopgrid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
 .stopgrid-3 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .stopcard { position: relative; display: grid; grid-template-columns: 64px 1fr; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; align-items: start; }

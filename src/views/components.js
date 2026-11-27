@@ -182,14 +182,25 @@ export function selectField({ name, label: lbl, options, value, hint, error, opt
   });
 }
 
-/** A fieldset of radios or checkboxes drawn as chips. */
-export function choiceGroup({ name, legend, options, value, type = "radio", hint, error, tone = "", cls = "" }) {
+/**
+ * A fieldset of radios or checkboxes drawn as chips.
+ * `hints` is an optional map of option key to one muted line drawn under that option; the line is tied to its input with aria-describedby.
+ * Without `hints` the markup is the plain chip row every other caller gets.
+ */
+export function choiceGroup({ name, legend, options, value, type = "radio", hint, error, tone = "", cls = "", hints = null }) {
   const id = nid(name);
   const sel = new Set((Array.isArray(value) ? value : [value]).map(String));
+  const chip = (k, v, hid) => html`<label class="choice ${tone}"><input type="${type}" name="${name}" value="${k}" ${sel.has(String(k)) ? raw("checked") : ""}${hid ? raw(` aria-describedby="${hid}"`) : ""}><span>${v}</span></label>`;
+  const item = ([k, v], i) => {
+    const text = hints && hints[k];
+    if (!text) return chip(k, v, "");
+    const hid = `${id}-o${i}-hint`;
+    return html`<div class="choice-item">${chip(k, v, hid)}<p class="choice-hint" id="${hid}">${text}</p></div>`;
+  };
   return html`<fieldset class="choices ${cls} ${error ? "has-error" : ""}"${describedBy(id, hint, error)}>
     <legend class="label">${legend}</legend>
     ${hint ? html`<p class="hint" id="${id}-hint">${hint}</p>` : ""}
-    <div class="choice-row">${Object.entries(options).map(([k, v]) => html`<label class="choice ${tone}"><input type="${type}" name="${name}" value="${k}" ${sel.has(String(k)) ? raw("checked") : ""}><span>${v}</span></label>`)}</div>
+    <div class="choice-row">${Object.entries(options).map(item)}</div>
     ${error ? html`<p class="error" id="${id}-err">${icon("flag")}<span>${error}</span></p>` : ""}
   </fieldset>`;
 }
@@ -226,8 +237,15 @@ export function pagination(base, page, pages) {
   return html`<nav class="pager" aria-label="Pages">${page > 1 ? html`<a class="btn btn-ghost" href="${u(page - 1)}" rel="prev">Previous</a>` : ""}<span class="pager-now">Page ${page} of ${pages}</span>${page < pages ? html`<a class="btn btn-ghost" href="${u(page + 1)}" rel="next">Next</a>` : ""}</nav>`;
 }
 
-export function emptyState({ title, text, action }) {
-  return html`<div class="empty"><h2 class="empty-title">${title}</h2><p>${text}</p>${action || ""}</div>`;
+/**
+ * An empty list, on a sand band: what happened (title), why and what next (text), and one button (`action`, one <a class="btn btn-primary">).
+ * `size: "small"` is the compact band for a short list inside a record page (smaller padding, an h3 title); it is still sand with one button.
+ * `attrs` is an optional fixed attribute string for the band, such as "data-blocked-empty" (never built from user input).
+ */
+export function emptyState({ title, text, action, attrs = "", size = "" }) {
+  const small = size === "small";
+  const tag = small ? "h3" : "h2";
+  return html`<div class="empty${small ? " empty-sm" : ""}"${attrs ? raw(" " + attrs) : ""}>${raw(`<${tag} class="empty-title">`)}${title}${raw(`</${tag}>`)}<p>${text}</p>${action ? html`<p class="empty-action">${action}</p>` : ""}</div>`;
 }
 
 export { LINEUPS, SET_LENGTHS, ARTIST_PAY, VENUE_PAY };

@@ -130,8 +130,8 @@ async function reportsView(ctx, { only = null, errors = {}, values = {}, status 
     ${rows.length
       ? html`<div class="hello-list">${rows.map((x) => reportCard(ctx, x, only === x.id ? { errors, values } : {}))}</div>${only ? "" : pagination(base, cur, pages)}`
       : emptyState(tab === "open"
-          ? { title: "No open reports", text: "Nothing to look at. That is a good sign." }
-          : { title: "Nothing resolved yet", text: "Reports you act on show up here with what was done and who did it." })}
+          ? { title: "No open reports", text: "Nothing needs a look right now. New reports show up here, and the admin home shows the count.", action: html`<a class="btn btn-primary" href="/admin/reports?tab=resolved">See resolved reports</a>` }
+          : { title: "Nothing resolved yet", text: "Reports you act on show up here with what was done and who did it.", action: html`<a class="btn btn-primary" href="/admin/reports">See open reports</a>` })}
   </section>`;
   return page(ctx, { title: "Reports", body, noindex: true, status });
 }

@@ -57,6 +57,7 @@ async function invitesView(ctx, { values = {}, errors = {}, status = 200, fresh 
           ${turnstileWidget(ctx, "invite", "Sending an invite")}
           <button class="btn btn-primary" type="submit">${icon("mail")}Create invite</button>
         </form>`;
+  const canInvite = profiled && !paused && left !== 0;
   const body = html`<section class="wrap narrow section">
     <h1 class="h1">Invite someone</h1>
     <p class="lead">Pocket Venues is invite-only for now. Invite a musician or someone with a room you would vouch for.</p>
@@ -67,7 +68,7 @@ async function invitesView(ctx, { values = {}, errors = {}, status = 200, fresh 
           <p class="invite-link"><input class="input" type="text" name="invite_link" readonly value="${fresh.link}" aria-label="Invite link" data-invite-link></p>
           <p class="invite-copy"><button class="btn btn-ghost" type="button" data-copy-invite hidden>Copy link</button> <span class="muted small" data-invite-expiry>This link works once and expires on ${expiryText(fresh.expires)}</span></p></div>`
       : ""}
-    <div class="rail-card">${form}</div>
+    <div class="rail-card" id="invite-form">${form}</div>
     <h2 class="h3">Your invites</h2>
     ${rows.length
       ? html`<div class="hello-list">${rows.map((x) => {
@@ -78,7 +79,11 @@ async function invitesView(ctx, { values = {}, errors = {}, status = 200, fresh 
             ${st === "waiting" ? html`<div class="hello-actions"><form class="inline" method="post" action="/invites/${x.id}/withdraw">${csrfInput(ctx)}<button class="btn btn-ghost" type="submit">Withdraw</button></form></div>` : ""}
           </article>`;
         })}</div>`
-      : emptyState({ title: "No invites yet", text: "When you invite someone, they show up here." })}
+      : emptyState({
+          title: "No invites yet",
+          text: "Invites you make show up here, with whether they are waiting, joined or withdrawn.",
+          action: canInvite ? html`<a class="btn btn-primary" href="#invite-form">Invite someone</a>` : html`<a class="btn btn-primary" href="/dashboard">Go to your dashboard</a>`,
+        })}
   </section>`;
   return page(ctx, { title: "Invite someone", body, noindex: true, status, turnstile: true, scripts: ["/js/invites.js"] });
 }

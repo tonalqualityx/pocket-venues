@@ -4,7 +4,7 @@ import { EMBED_LABEL, EMBED_HEIGHT } from "../lib/embeds.js";
 import { fmtRange } from "../lib/dates.js";
 import { page, NOTICES } from "./layout.js";
 import { tabUrl } from "../lib/tabs.js";
-import { artistMedia, venueMedia, genreChips, icon, demoBadge, trustLine, csrfInput, heartButton } from "./components.js";
+import { artistMedia, venueMedia, genreChips, icon, demoBadge, trustLine, csrfInput, heartButton, emptyState } from "./components.js";
 
 const paragraphs = (text) => String(text || "").split(/\n{2,}|\n/).map((p) => p.trim()).filter(Boolean).map((p) => html`<p>${p}</p>`);
 
@@ -92,7 +92,7 @@ export async function artistProfile(ctx, a, { stops, owner, saved = null }) {
           <h2 class="h4" id="pt-h">${icon("calendar")}Passing through</h2>
           ${stops.length
             ? html`<ul class="stoplist">${stops.map((s) => html`<li><a href="/t/${s.tour_id}"><span class="stop-date">${fmtRange(s.date_from, s.date_to)}</span><span class="stop-place">${s.place_name}, ${s.place_state}</span>${s.flexible ? html`<span class="stop-flex">Dates flexible</span>` : ""}</a></li>`)}</ul>`
-            : html`<p class="muted">No dates posted right now.</p>`}
+            : emptyState({ size: "small", title: "No dates posted right now", text: owner ? "Going on the road? Post your dates and venues near your route get a heads up." : `${a.name} has no tour posted. See who else is on the road.`, action: owner ? html`<a class="btn btn-primary" href="/dashboard/tours/new?artist=${a.id}">Post a tour</a>` : html`<a class="btn btn-primary" href="/passing-through">See tours on the road</a>` })}
         </section>
         <section class="rail-card" aria-labelledby="hi-h">
           ${secHead(html`<h2 class="h4" id="hi-h">${icon("lock")}Contact stays private</h2>`, ...(owner ? [editLink("artist", a.id, "contact", "how people reach you")] : []))}

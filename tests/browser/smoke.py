@@ -11,6 +11,7 @@ import json
 import os
 import random
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -268,6 +269,9 @@ def main():
             ("artists", "/artists", 200),
             ("artists filtered", "/artists?near=Burlington%2C+VT&radius=100&genre=Folk&touring=1", 200),
             ("artists empty", "/artists?near=Fairbanks%2C+AK&radius=10", 200),
+            ("venues empty", "/venues?near=Fairbanks%2C+AK&radius=10", 200),
+            ("venues empty filtered", "/venues?near=Fairbanks%2C+AK&radius=250&type=barn", 200),
+            ("passing through empty", "/passing-through?near=Fairbanks%2C+AK&radius=10", 200),
             ("venues", "/venues", 200),
             ("venues filtered", "/venues?near=Montpelier%2C+VT&radius=50&type=barn", 200),
             ("passing through", "/passing-through", 200),
@@ -322,6 +326,14 @@ def main():
             pg = ctx.new_page()
             for name, path, status in public_pages:
                 check_page(pg, name, path, vp, expect=status)
+                if name == "artists empty":
+                    empty_state_checks(pg, f"{name} @{vp}", r"No artists within 10 miles", r"^/artists\?near=Fairbanks.*radius=25$")
+                elif name == "venues empty":
+                    empty_state_checks(pg, f"{name} @{vp}", r"No spaces within 10 miles", r"^/venues\?near=Fairbanks.*radius=25$")
+                elif name == "venues empty filtered":
+                    empty_state_checks(pg, f"{name} @{vp}", r"No spaces within 250 miles", r"^/venues\?near=Fairbanks.*radius=250$")
+                elif name == "passing through empty":
+                    empty_state_checks(pg, f"{name} @{vp}", r"No tours within 10 miles", r"^/passing-through\?near=Fairbanks.*radius=25$")
             # sign-in sent page + verify page + welcome + empty dashboard, with a brand-new user
             email = f"smoke-{int(time.time())}-{random.randint(100, 999)}@example.test"
             join = make_invite(browser)
@@ -347,12 +359,28 @@ def main():
                 fail(f"welcome @{vp}: Both should lead to /welcome/artist, landed on {pg.url}")
             check_page(pg, "dashboard empty", "/dashboard", vp)
             onboarding_steps(pg, vp)
+            # a member with no hellos and nothing saved: every one of these lists is empty, and each says so with one button
+            for name, path, title_re, href_re in [
+                ("hellos waiting empty", "/dashboard/hellos", r"No hellos waiting", r"^/dashboard$"),
+                ("hellos accepted empty", "/dashboard/hellos?tab=accepted", r"Nothing accepted yet", r"^/dashboard/hellos$"),
+                ("hellos sent empty", "/dashboard/hellos?tab=sent", r"You have no hellos out", r"^/(artists|venues)$"),
+                ("hellos closed empty", "/dashboard/hellos?tab=closed", r"Nothing closed", r"^/dashboard/hellos$"),
+                ("saved artists empty", "/saved", r"No saved artists yet", r"^/artists$"),
+                ("saved spaces empty", "/saved?tab=spaces", r"No saved spaces yet", r"^/venues$"),
+                ("blocked empty", "/account/blocked", r"You have not blocked anyone", r"^/account$"),
+            ]:
+                check_page(pg, name, path, vp)
+                empty_state_checks(pg, f"{name} @{vp}", title_re, href_re)
             ctx.close()
 
             ctx = new_context(browser, vp, states["demo"])
             pg = ctx.new_page()
             for name, path, status in demo_pages:
                 check_page(pg, "demo " + name, path, vp, expect=status)
+                if name in ("hello new", "hello new venue"):
+                    composer_checks(pg, f"demo {name} @{vp}")
+                elif name == "report":
+                    report_checks(pg, f"demo {name} @{vp}")
             ctx.close()
 
             ctx = new_context(browser, vp, states.get("admin"))
@@ -374,6 +402,7 @@ def main():
             hello_more_menu(browser, states, vp, accepted_hello, "accepted")
         tab_bar_checks(browser, states, v_main)
         saved_checks(browser, states)
+        empty_scenarios(browser, states)
         browse_sheet(browser)
         for vp in VIEWPORTS:
             real_photo_upload(browser, vp)
@@ -598,6 +627,157 @@ def run_inplace_checks(page, name, vp, shot=True):
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
         page.screenshot(path=str(SHOTS / f"{slug}-{vp}.png"), full_page=True)
     print(f"  ok  {label}")
+
+
+SAND = "rgb(241, 231, 214)"  # --sand
+
+
+def empty_state_checks(pg, label, title_re, href_re=None, index=0):
+    """The page shows one empty state: a sand band with a title, a line of why and what next, and exactly one primary button."""
+    info = pg.evaluate(
+        """(idx) => {
+            const e = document.querySelectorAll('.empty')[idx];
+            if (!e) return null;
+            const r = e.getBoundingClientRect();
+            return {
+                bg: getComputedStyle(e).backgroundColor,
+                title: (e.querySelector('.empty-title') || {}).textContent || '',
+                text: [...e.querySelectorAll('p')].map(p => p.textContent).join(' '),
+                buttons: [...e.querySelectorAll('.btn')].map(b => ({ cls: b.className, href: b.getAttribute('href') || '', w: b.getBoundingClientRect().width })),
+                inView: r.left >= 0 && r.right <= window.innerWidth,
+            };
+        }""",
+        index,
+    )
+    if not info:
+        fail(f"{label}: no empty state #{index + 1} on the page")
+        return
+    if info["bg"] != SAND:
+        fail(f"{label}: the empty state is not on the sand band ({info['bg']})")
+    if not re.search(title_re, info["title"]):
+        fail(f"{label}: empty title is {info['title']!r}, expected {title_re}")
+    if len(info["text"].strip()) < 20:
+        fail(f"{label}: the empty state has no line of why and what next")
+    if len(info["buttons"]) != 1:
+        fail(f"{label}: the empty state has {len(info['buttons'])} buttons, expected 1")
+    else:
+        b = info["buttons"][0]
+        if "btn-primary" not in b["cls"]:
+            fail(f"{label}: the empty state button is not primary ({b['cls']})")
+        if href_re and not re.search(href_re, b["href"].replace("&amp;", "&")):
+            fail(f"{label}: the empty state button goes to {b['href']}, expected {href_re}")
+        if b["w"] < 44:
+            fail(f"{label}: the empty state button is too narrow to tap ({b['w']}px)")
+    if not info["inView"]:
+        fail(f"{label}: the empty state runs off the screen")
+
+
+def composer_checks(pg, label):
+    """The hello composer: the target as a small card above the form, and the safety line with a link to /safety."""
+    info = pg.evaluate(
+        """() => {
+            const t = document.querySelector('[data-hello-target]');
+            const form = document.querySelector('form.stack');
+            const link = [...document.querySelectorAll('.lock-note a')].find(a => a.textContent.trim() === 'Read the safety guide');
+            const card = t && t.querySelector('.card');
+            const r = card && card.getBoundingClientRect();
+            return {
+                hasTarget: !!t, hasCard: !!card, cardH: r ? r.height : 0, cardW: r ? r.width : 0,
+                above: !!(t && form && (t.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING)),
+                line: ((document.querySelector('.lock-note p') || {}).textContent || '').replace(/\\s+/g, ' ').trim(),
+                href: link ? link.getAttribute('href') : null,
+                vw: window.innerWidth,
+            };
+        }"""
+    )
+    if not (info["hasTarget"] and info["hasCard"]):
+        fail(f"{label}: no profile card at the top of the composer")
+    else:
+        if not info["above"]:
+            fail(f"{label}: the profile card is not above the form")
+        if info["cardH"] > 220:
+            fail(f"{label}: the profile card is not compact ({info['cardH']:.0f}px tall)")
+        if info["cardW"] > info["vw"]:
+            fail(f"{label}: the profile card is wider than the screen")
+    if info["line"] != "Keep contact on Pocket Venues until you are comfortable. Read the safety guide.":
+        fail(f"{label}: the safety line reads {info['line']!r}")
+    if info["href"] != "/safety":
+        fail(f"{label}: the safety guide link goes to {info['href']!r}")
+
+
+def report_checks(pg, label):
+    """The report form keeps its five reasons and shows each one's gloss, tied to its radio with aria-describedby."""
+    rows = pg.evaluate(
+        """() => [...document.querySelectorAll('input[name=reason]')].map(i => {
+            const d = i.getAttribute('aria-describedby');
+            const el = d && document.getElementById(d);
+            return { value: i.value, gloss: el ? el.textContent.trim() : '', shown: !!el && el.getBoundingClientRect().height > 0 };
+        })"""
+    )
+    if len(rows) != 5:
+        fail(f"{label}: {len(rows)} reasons on the report form, expected 5")
+    for r in rows:
+        if len(r["gloss"]) < 20 or not r["shown"]:
+            fail(f"{label}: the {r['value']} reason has no visible gloss")
+    if len({r["gloss"] for r in rows}) != len(rows):
+        fail(f"{label}: two reasons share a gloss")
+
+
+
+def fixture(*args):
+    """Run tests/browser/fixtures.mjs (it makes members in known states through the real forms) and return its JSON line."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "browser" / "fixtures.mjs"), *args], capture_output=True, text=True, env={**os.environ, "BASE_URL": BASE}, cwd=str(ROOT))
+    if out.returncode != 0:
+        fail(f"fixtures {' '.join(args)}: {out.stderr.strip()[:300]}")
+        return None
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def session_state(cookie):
+    host = BASE.split("//")[1].split(":")[0]
+    return {"cookies": [{"name": "pv_session", "value": cookie, "domain": host, "path": "/", "httpOnly": True, "secure": True, "sameSite": "Lax", "expires": -1}], "origins": []}
+
+
+def empty_scenarios(browser, states):
+    """Empty states made on purpose, each at both widths: sand band, one button, axe. The home rail is emptied by pointing the default place
+    at Fairbanks, AK for the length of the check and putting it back to Burlington, VT after."""
+    fx = fixture("members")
+    if not fx:
+        return
+    for vp in VIEWPORTS:
+        ctx = new_context(browser, vp, session_state(fx["player"]))
+        pg = ctx.new_page()
+        check_page(pg, "dashboard tours empty", "/dashboard", vp)
+        empty_state_checks(pg, f"dashboard tours empty @{vp}", r"No tours posted", r"^/dashboard/tours/new\?artist=\d+$")
+        ctx.close()
+        ctx = new_context(browser, vp)
+        pg = ctx.new_page()
+        check_page(pg, "profile dates empty", f"/a/{fx['artistSlug']}", vp)
+        empty_state_checks(pg, f"profile dates empty @{vp}", r"No dates posted right now", r"^/passing-through$")
+        ctx.close()
+        ctx = new_context(browser, vp, session_state(fx["host"]))
+        pg = ctx.new_page()
+        check_page(pg, "alerts feed empty", "/dashboard/alerts", vp)
+        empty_state_checks(pg, f"alerts feed empty @{vp}", r"No one is passing through yet", r"^/passing-through$")
+        ctx.close()
+        if states.get("admin"):
+            ctx = new_context(browser, vp, states["admin"])
+            pg = ctx.new_page()
+            check_page(pg, "admin member empty lists", f"/admin/members/{fx['bareId']}", vp)
+            for i, (title, href) in enumerate([(r"No one invited yet", r"^/admin/invites$"), (r"No profiles yet", r"^/admin/members$"), (r"No reports against them", r"^/admin/reports$"), (r"No reports filed", r"^/admin/reports$")]):
+                empty_state_checks(pg, f"admin member empty list {i + 1} @{vp}", title, href, index=i)
+            ctx.close()
+    if not fixture("default-place", "Fairbanks, AK"):
+        return
+    try:
+        for vp in VIEWPORTS:
+            ctx = new_context(browser, vp)
+            pg = ctx.new_page()
+            check_page(pg, "home rail empty", "/", vp)
+            empty_state_checks(pg, f"home rail empty @{vp}", r"No profiles within 100 miles of Fairbanks, AK yet", r"^/venues\?near=Fairbanks.*radius=250$")
+            ctx.close()
+    finally:
+        fixture("default-place", "Burlington, VT")
 
 
 def saved_checks(browser, states):
