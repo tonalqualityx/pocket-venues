@@ -49,6 +49,14 @@ export const icon = (name, cls = "") => html`<svg class="icon ${cls}" aria-hidde
 // ---- small badges ----
 export const demoBadge = () => html`<span class="badge badge-demo">Demo profile</span>`;
 export const verifiedBadge = () => html`<span class="badge badge-verified">${icon("check")}Email verified</span>`;
+/** Under a profile's name: "Email verified · Member since Nov 2026 · Invited by Ana". The inviter is a display name only, and absent for founders, suspended or hidden inviters, or one with no name. */
+export function trustLine(row) {
+  const items = [];
+  if (row.owner_verified) items.push(html`<span class="trust-item">${icon("check")}Email verified</span>`);
+  if (row.member_since) items.push(html`<span class="trust-item">Member since ${fmtMonthYear(row.member_since, true)}</span>`);
+  if (row.invited_by_name) items.push(html`<span class="trust-item">Invited by ${row.invited_by_name}</span>`);
+  return items.length ? html`<p class="trust-line">${items.map((x, i) => html`${i ? " · " : ""}${x}`)}</p>` : "";
+}
 export const memberSince = (iso) => html`<span class="muted">Member since ${fmtMonthYear(iso)}</span>`;
 
 export const genreChips = (genres, tone, max = 99) =>

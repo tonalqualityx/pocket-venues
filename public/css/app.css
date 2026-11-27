@@ -444,6 +444,8 @@ html.sheet-lock { overflow: hidden; }
 @media (min-width: 860px) { .venue-hero-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 48px; } }
 .venue-media .art { border-radius: 20px; box-shadow: var(--shadow); }
 .venue-head .h1 { margin-bottom: 8px; }
+.trust-line { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: center; margin: 4px 0 10px; font-size: 15px; }
+.trust-item { display: inline-flex; align-items: center; gap: 4px; }
 .hosted { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; font-size: 17px; }
 .venue-head .chips { margin: 14px 0 0; }
 .owner-banner { background: var(--marigold); color: var(--ink); font-weight: 600; padding: 10px 0; }
@@ -538,7 +540,7 @@ html.sheet-lock { overflow: hidden; }
 .checklist li { display: flex; gap: 10px; align-items: center; min-height: 40px; }
 .checklist .icon { color: var(--control); }
 .checklist .is-done .icon { color: var(--pine); }
-.checklist .is-done span { color: var(--ink-2); }
+.checklist .is-done a { color: var(--ink-2); }
 .tourlist li { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .tourlist p { margin: 0; }
 .panel p + p { margin-top: 8px; }

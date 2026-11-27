@@ -38,10 +38,11 @@ export function fmtDay(s) {
   return p ? `${MONTHS[p.m - 1]} ${p.d}` : UNKNOWN;
 }
 
-export function fmtMonthYear(iso) {
+/** "November 2026", or "Nov 2026" when short. */
+export function fmtMonthYear(iso, short = false) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return `${MONTHS_LONG[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  return `${(short ? MONTHS : MONTHS_LONG)[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
 /** Monday of the week containing the date, as YYYY-MM-DD. A bad date falls back to today so callers never throw. */

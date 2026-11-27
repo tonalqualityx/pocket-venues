@@ -13,19 +13,19 @@ import { mutation, requireUser, idParam } from "./util.js";
 import { dashboardWaiting } from "./hellos.js";
 import { tabUrl } from "../lib/tabs.js";
 
-function artistChecklist(a, tours) {
+export function artistChecklist(a, tours) {
   return [
-    { done: !!a.image_id, text: "Add a photo", href: `/dashboard/artists/${a.id}/edit#photo` },
-    { done: wordCount(a.bio) >= 40, text: "Write a bio of at least 40 words", href: `/dashboard/artists/${a.id}/edit` },
+    { done: !!a.image_id, text: "Add a photo", href: `${tabUrl("artist", a.id, "basics")}#photo` },
+    { done: wordCount(a.bio) >= 40, text: "Write a bio of at least 40 words", href: tabUrl("artist", a.id, "basics") },
     { done: a.embeds.length > 0, text: "Add a song to listen to", href: tabUrl("artist", a.id, "music") },
     { done: !!(a.website || a.social), text: "Add a website or social link", href: tabUrl("artist", a.id, "music") },
-    { done: tours.length > 0, text: "Post a passing through tour", href: `/dashboard/tours/new?artist=${a.id}` },
+    { done: tours.length > 0, text: "Post a passing through tour", href: `${tabUrl("artist", a.id, "shows")}#tours` },
   ];
 }
-function venueChecklist(v) {
+export function venueChecklist(v) {
   return [
-    { done: !!v.image_id, text: "Add a photo", href: `/dashboard/venues/${v.id}/edit#photo` },
-    { done: wordCount(v.description) >= 40, text: "Describe your space in at least 40 words", href: `/dashboard/venues/${v.id}/edit` },
+    { done: !!v.image_id, text: "Add a photo", href: `${tabUrl("venue", v.id, "basics")}#photo` },
+    { done: wordCount(v.description) >= 40, text: "Describe your space in at least 40 words", href: tabUrl("venue", v.id, "basics") },
     { done: !!v.access_note, text: "Add an access note", href: tabUrl("venue", v.id, "space") },
     { done: v.offers.length > 0, text: "Tell artists what you offer", href: tabUrl("venue", v.id, "space") },
     { done: !!v.alerts_on, text: "Turn on touring alerts", href: tabUrl("venue", v.id, "alerts") },
@@ -37,7 +37,7 @@ const statusBadge = (row) => (row.admin_hidden ? html`<span class="badge badge-w
 function checklist(items) {
   const n = items.filter((i) => i.done).length;
   return html`<div class="complete"><p class="complete-label" id="cl">${n} of ${items.length} done</p><progress class="meter" max="${items.length}" value="${n}" aria-labelledby="cl"></progress>
-    <ul class="checklist">${items.map((i) => html`<li class="${i.done ? "is-done" : ""}">${icon(i.done ? "check" : "plus")}${i.done ? html`<span>${i.text}</span>` : html`<a href="${i.href}">${i.text}</a>`}</li>`)}</ul></div>`;
+    <ul class="checklist">${items.map((i) => html`<li class="${i.done ? "is-done" : ""}">${icon(i.done ? "check" : "plus")}<a href="${i.href}">${i.text}</a></li>`)}</ul></div>`;
 }
 
 function hideForm(ctx, kind, row) {

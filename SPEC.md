@@ -56,8 +56,10 @@ messaging, reviews, ticketing (per discovery doc). Contact happens off-platform.
 - The daily cron also deletes expired login tokens, expired sessions and old rate-limit rows.
 - A user owns up to **5 artist profiles and 5 venue profiles** (enforced atomically in the INSERT) and may upload **20 photos per day**.
   Dashboard manages all of them.
-- Email verified = signed in at least once via the link (badge "Email verified" on profiles, plus
-  "Member since <month year>").
+- Email verified = signed in at least once via the link.
+- **Trust line.** Under the name on every artist and venue page: "Email verified · Member since Nov 2026 · Invited by <name>" (`trustLine()` in `src/views/components.js`; the inviter comes from a subselect in `src/lib/queries.js`). Invited by is the inviter's display name, never an email, and is left out for founders (`users.invited_by` NULL), for an inviter with no display name or one saved as an email address, for a suspended inviter, and for an inviter whose profiles are all hidden by a moderator (`admin_hidden`), the same rule browse uses. Venue pages keep the town-only line.
+- **Say hello bar.** On artist and venue pages a sticky bar at the foot of the page on phones (below 900 px) holds the name, the town and the page's own Say hello button (Sign in to say hello when signed out). It is hidden from 900 px up, where the page's contact button stays, sits above the signed-in tab bar, and is not shown to the profile's owner.
+- **Dashboard checklist.** Each "Make it stronger" step links to the editor tab that holds its field (photo and bio: Basics; song, website or social: Music; a passing through tour: Shows, whose Passing through section links to the tour editor; access note and offers: The space; touring alerts: Touring alerts), done or not; the "N of M done" count sits above them.
 - Phone verification: NOT in the prototype (SMS cost + vendor). Flagged for launch.
 - **Invite-only signup (ruling 2026-11-01).** While signup is invite-only (the default), an account can only be created with an invite; admins can switch signup to open, or back, on `/admin/settings` with no deploy (stored in D1, who and when recorded); existing accounts
   sign in as always. Invited members can invite others. Contact stays by accepted hello (unchanged).
@@ -302,7 +304,7 @@ compact chips: "Nov 14-16"). No exclamation marks in UI copy.
    matching (in-radius yes, out-of-radius no, genre filter), XSS escaping, CSRF/Origin rejection,
    word limits, embed URL allowlist, rate limit.
 2. Playwright smoke (desktop 1440 + mobile 390) over every page + axe-core: 0 violations, plus a real JPEG uploaded through the actual
-   form that must render (naturalWidth > 0) on the card and the profile, a check that placeholder initials fit their tiles, and the signed-in navigation (tab bar visible and in view at 390, hidden at 1440, above the Say hello bar, desktop and phone Me menus open and axe clean).
+   form that must render (naturalWidth > 0) on the card and the profile, a check that placeholder initials fit their tiles, and the signed-in navigation (tab bar visible and in view at 390, hidden at 1440, above the Say hello bar, desktop and phone Me menus open and axe clean), and the Say hello bar and trust line on an artist and a venue page (bar visible at 390, hidden at 1440, axe clean).
 3. Screenshots reviewed (design critique pass).
 4. Deploy to workers.dev, remote D1 migrate + seed, rerun smoke against the preview URL.
 

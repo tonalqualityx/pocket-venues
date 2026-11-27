@@ -1,10 +1,10 @@
 import { html, raw, safeHref } from "../lib/html.js";
 import { label, LINEUPS, SET_LENGTHS, ORIGINALS, ARTIST_PAY, PA, VENUE_TYPES, CAPACITY, FORMATS, SOUND, OFFERS, VENUE_PAY, DRAW, TOUR_NEEDS } from "../lib/options.js";
 import { EMBED_LABEL, EMBED_HEIGHT } from "../lib/embeds.js";
-import { fmtRange, fmtMonthYear } from "../lib/dates.js";
+import { fmtRange } from "../lib/dates.js";
 import { page, NOTICES } from "./layout.js";
 import { tabUrl } from "../lib/tabs.js";
-import { artistMedia, venueMedia, genreChips, icon, demoBadge, verifiedBadge, csrfInput } from "./components.js";
+import { artistMedia, venueMedia, genreChips, icon, demoBadge, trustLine, csrfInput } from "./components.js";
 
 const paragraphs = (text) => String(text || "").split(/\n{2,}|\n/).map((p) => p.trim()).filter(Boolean).map((p) => html`<p>${p}</p>`);
 
@@ -62,6 +62,7 @@ export async function artistProfile(ctx, a, { stops, owner }) {
         <div class="hero-text">
           <p class="eyebrow">Artist${a.is_demo ? html` ${demoBadge()}` : ""}</p>
           <h1 class="h1 hero-title">${a.name}</h1>
+          ${trustLine(a)}
           <p class="hero-place">${icon("pin")}${a.place_name}, ${a.place_state}</p>
           ${genreChips(a.genres, "hero")}
           <p class="hero-facts">${label(LINEUPS, a.lineup)} · ${label(SET_LENGTHS, a.set_length)} · ${label(ORIGINALS, a.originals)}</p>
@@ -100,7 +101,6 @@ export async function artistProfile(ctx, a, { stops, owner }) {
         ${a.website || a.social || owner
           ? html`<section class="rail-card" aria-labelledby="ln-h">${secHead(html`<h2 class="h4" id="ln-h">Links</h2>`, ...(owner ? [editLink("artist", a.id, "music", "your links")] : []))}${a.website || a.social ? html`<ul class="linklist">${a.website ? html`<li>${extLink(a.website)}</li>` : ""}${a.social ? html`<li>${extLink(a.social)}</li>` : ""}</ul>` : html`<p class="muted">No links yet.</p>`}</section>`
           : ""}
-        <p class="rail-meta">${verifiedBadge()} <span class="muted">Member since ${fmtMonthYear(a.member_since)}</span></p>
         <p class="rail-meta">${reportLink("artist", a.id)}</p>
       </aside>
     </div>`;
@@ -127,9 +127,9 @@ export async function venueProfile(ctx, v, { owner }) {
         <div class="venue-head">
           <p class="eyebrow eyebrow-venue">${label(VENUE_TYPES, v.type)}${v.is_demo ? html` ${demoBadge()}` : ""}</p>
           <h1 class="h1">${v.name}</h1>
+          ${trustLine(v)}
           <p class="hero-place hero-place-dark">${icon("pin")}${v.place_name}, ${v.place_state}</p>
-          <p class="hosted">Hosted by <strong>${host}</strong> ${verifiedBadge()}</p>
-          <p class="muted">Member since ${fmtMonthYear(v.member_since)}</p>
+          <p class="hosted">Hosted by <strong>${host}</strong></p>
           ${genreChips(v.genres, "venue")}
           <div class="hero-actions">${helloButtons(ctx, "v", v.slug, owner, `/dashboard/venues/${v.id}/edit`)}</div>
         </div>

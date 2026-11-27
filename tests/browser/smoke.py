@@ -360,6 +360,7 @@ def main():
 
         # ---- behaviour checks on the real page, not just static markup ----
         behaviour(browser, states, aid, vid)
+        say_hello_bar(browser, v_main)
         for vp in VIEWPORTS:
             tour_editor_steps(browser, states, vp, aid)
             editor_tabs(browser, states, vp, aid, vid)
@@ -520,6 +521,32 @@ def run_inplace_checks(page, name, vp, shot=True):
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
         page.screenshot(path=str(SHOTS / f"{slug}-{vp}.png"), full_page=True)
     print(f"  ok  {label}")
+
+
+def say_hello_bar(browser, vslug):
+    """The Say hello bar and the trust line on artist and venue pages: visible on a phone, gone at desktop width, axe clean."""
+    print("== say hello bar")
+    for vp, want in (("390", True), ("1440", False)):
+        ctx = new_context(browser, vp)
+        pg = ctx.new_page()
+        for path, hello in (("/a/juniper-hollow", "/signin?next=%2Fhello%2Fnew%3Fto%3Da%3Ajuniper-hollow"), (f"/v/{vslug}", f"/signin?next=%2Fhello%2Fnew%3Fto%3Dv%3A{vslug}")):
+            check_page(pg, f"Say hello bar {path}", path, vp, shot=False)
+            bar = pg.locator(".sticky-bar")
+            if bar.count() != 1:
+                fail(f"{path} @{vp}: expected one Say hello bar, found {bar.count()}")
+                continue
+            if bar.is_visible() != want:
+                fail(f"{path} @{vp}: Say hello bar visible is {bar.is_visible()}, expected {want}")
+            if want:
+                if pg.get_attribute(".sticky-bar a.btn", "href") != hello:
+                    fail(f"{path} @{vp}: bar does not point at the page's Say hello link")
+                box = pg.evaluate("() => { const b = document.querySelector('.sticky-bar').getBoundingClientRect(); const f = document.querySelector('footer'); return { bottom: b.bottom, h: window.innerHeight, footerBelow: !f || f.getBoundingClientRect().top >= 0 }; }")
+                if box["bottom"] > box["h"] + 0.5:
+                    fail(f"{path} @{vp}: bar runs past the bottom of the screen: {box}")
+            tl = pg.locator(".trust-line")
+            if tl.count() != 1 or not tl.is_visible() or "Email verified" not in tl.inner_text() or "Member since" not in tl.inner_text():
+                fail(f"{path} @{vp}: trust line missing or incomplete")
+        ctx.close()
 
 
 def behaviour(browser, states, aid, vid):

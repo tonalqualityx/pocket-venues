@@ -11,7 +11,10 @@ const V_PUBLIC = `v.id, v.user_id, v.slug, v.name, v.image_id, v.type, v.capacit
   v.payment, v.all_ages, v.access_note, v.place_id, v.alerts_on, v.status, v.admin_hidden, v.is_demo, v.created_at`;
 const A_JOIN = `FROM artists a JOIN places p ON p.id = a.place_id JOIN users u ON u.id = a.user_id`;
 const V_JOIN = `FROM venues v JOIN places p ON p.id = v.place_id JOIN users u ON u.id = v.user_id`;
-const PLACE_OWNER = `, p.name AS place_name, p.state AS place_state, p.lat AS lat, p.lng AS lng, u.display_name AS owner_name, u.verified_at AS owner_verified, u.created_at AS member_since`;
+const PLACE_OWNER = `, p.name AS place_name, p.state AS place_state, p.lat AS lat, p.lng AS lng, u.display_name AS owner_name, u.verified_at AS owner_verified, u.created_at AS member_since,
+  (SELECT NULLIF(TRIM(b.display_name), '') FROM users b WHERE b.id = u.invited_by AND b.suspended_at IS NULL AND instr(b.display_name, '@') = 0
+     AND (EXISTS (SELECT 1 FROM artists x WHERE x.user_id = b.id AND x.admin_hidden = 0) OR EXISTS (SELECT 1 FROM venues x WHERE x.user_id = b.id AND x.admin_hidden = 0)
+       OR NOT (EXISTS (SELECT 1 FROM artists x WHERE x.user_id = b.id) OR EXISTS (SELECT 1 FROM venues x WHERE x.user_id = b.id)))) AS invited_by_name`;
 // Photos are addressed by a random key, never by the sequential id.
 const A_EXTRA = `${PLACE_OWNER}, (SELECT key FROM images WHERE id = a.image_id) AS image_key`;
 const V_EXTRA = `${PLACE_OWNER}, (SELECT key FROM images WHERE id = v.image_id) AS image_key`;
