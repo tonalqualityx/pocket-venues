@@ -69,11 +69,12 @@ export async function publicProfile(env, type, slug) {
   return type === "a" || type === "artist" ? { type: "artist", row: await artistBySlug(env, slug) } : { type: "venue", row: await venueBySlug(env, slug) };
 }
 
+/** One page of results. `all` is every result, in order, for the browse map: it draws what the list holds across all pages. */
 function paginate(items, page, per = 24) {
   const total = items.length;
   const pages = Math.max(1, Math.ceil(total / per));
   const p = Math.min(Math.max(1, page | 0 || 1), pages);
-  return { items: items.slice((p - 1) * per, p * per), total, page: p, pages };
+  return { items: items.slice((p - 1) * per, p * per), all: items, total, page: p, pages };
 }
 
 const likeGenres = (col, genres) => (genres.length ? `AND (${genres.map(() => `${col} LIKE ?`).join(" OR ")})` : "");

@@ -398,6 +398,49 @@ html.sheet-lock { overflow: hidden; }
 .sheet .filters-actions .btn-primary { display: inline-flex; }
 .btn[disabled] { opacity: .6; cursor: not-allowed; }
 .result-count { font-size: 18px; margin-bottom: 4px; }
+/* the map (plan 6.11a): list left and map right from 900 px; one at a time on phones, switched by the Map pill */
+.results-split { display: block; }
+.map-panel { position: relative; margin-top: 4px; }
+.map-frame { position: relative; height: 64vh; height: 64dvh; min-height: 320px; max-height: 720px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); overflow: hidden; }
+.usmap { display: block; width: 100%; height: 100%; }
+.map-land path { fill: var(--sand); stroke: var(--control); stroke-width: .8px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.map-insets rect { fill: none; stroke: var(--line); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.map-reach { fill: var(--clay); fill-opacity: .05; stroke: var(--clay); stroke-width: 1.5px; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
+.map-town circle { fill: var(--pine); fill-opacity: .92; stroke: var(--card); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.map-artists .map-town circle { fill: var(--plum); }
+.map-passing .map-town circle { fill: var(--marigold); fill-opacity: 1; stroke: var(--dusk); stroke-opacity: .45; }
+.map-town text { fill: var(--paper); font-weight: 700; text-anchor: middle; pointer-events: none; font-family: inherit; }
+.map-passing .map-town text { fill: var(--ink); }
+.map-town:hover circle, .map-town.is-picked circle { stroke: var(--ink); stroke-width: 2.5px; }
+.map-town:focus { outline: none; }
+.map-town:focus-visible circle { stroke: var(--ink); stroke-width: 3.5px; }
+.skip-map { position: absolute; left: 8px; top: 8px; z-index: 3; background: var(--ink); color: var(--paper); padding: 10px 14px; border-radius: 10px; font-weight: 600; }
+.skip-map:not(:focus) { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.map-note { margin-top: 8px; }
+#after-map:focus { outline: none; }
+.map-callout { position: absolute; z-index: 2; width: min(260px, calc(100% - 16px)); padding: 14px 44px 14px 16px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+.map-callout[hidden] { display: none; }
+.map-callout-town { font-weight: 700; margin: 0; }
+.map-callout-count { margin: 0 0 10px; color: var(--ink-2); }
+.map-callout-close { position: absolute; top: 4px; right: 4px; display: inline-grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: var(--ink); cursor: pointer; }
+.map-callout-close:hover { background: var(--sand); }
+.map-pill { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 35; display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 22px; border-radius: 999px; background: var(--ink); color: var(--paper); font-weight: 600; text-decoration: none; box-shadow: 0 6px 20px rgba(36, 26, 34, .3); }
+.map-pill:hover { background: var(--dusk); color: var(--paper); }
+.map-pill:focus-visible { outline: 3px solid var(--pine); outline-offset: 3px; }
+.map-pill .icon { width: 20px; height: 20px; }
+body.has-tabbar .map-pill { bottom: calc(var(--tabbar-h) + 16px); }
+@media (max-width: 899.98px) {
+  .results[data-view="map"] .results-list { display: none; }
+  .results[data-view="list"] .map-panel { display: none; }
+  .results-split.has-map { padding-bottom: 72px; }
+}
+@media (min-width: 900px) {
+  .map-pill { display: none; }
+  .results-split.has-map { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); gap: 24px; align-items: start; }
+  .results-split.has-map .grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .map-panel { position: sticky; top: 16px; margin-top: 0; }
+  .map-frame { height: auto; aspect-ratio: 1 / 1; min-height: 0; max-height: calc(100vh - 120px); }
+}
 .results .small { margin-bottom: 18px; }
 .pager { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 32px; }
 .pager-now { color: var(--ink-2); font-size: 15px; }

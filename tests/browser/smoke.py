@@ -405,6 +405,7 @@ def main():
         saved_checks(browser, states)
         empty_scenarios(browser, states)
         browse_sheet(browser)
+        browse_map(browser, states)
         for vp in VIEWPORTS:
             real_photo_upload(browser, vp)
         no_js_photo_upload(browser)
@@ -1608,6 +1609,138 @@ def browse_sheet(browser):
     if not pg.is_visible("#near") or not pg.is_visible("#radius"):
         fail("desktop: the summary line did not open the place and radius editor")
     run_inplace_checks(pg, "desktop search editor open", "1440", shot=False)
+    ctx.close()
+
+
+MAP_PAGES = (("venues", "/venues?near=Burlington%2C+VT&radius=100"), ("artists", "/artists?near=Burlington%2C+VT&radius=250"),
+             ("passing", "/passing-through?near=Burlington%2C+VT&radius=250"))
+
+
+def browse_map(browser, states):
+    """The browse map (plan 6.11a). At 1440 the list sits left and the map right, with no pill. At 390 the list shows first and the
+    floating Map pill switches to the map and back (with the script, and as a plain link without it). A tapped circle shows its town,
+    count and a search link; the keyboard follows the link directly; the map can be skipped. axe runs on each view."""
+    print("== browse map")
+    box = "(s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height }; }"
+    # desktop: list left, map right
+    ctx = new_context(browser, "1440")
+    pg = ctx.new_page()
+    errs = []
+    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    for kind, path in MAP_PAGES:
+        go(pg, BASE + path)
+        lst, mp = pg.evaluate(box, "#results-list"), pg.evaluate(box, ".map-frame")
+        if not mp or mp["w"] < 300 or mp["h"] < 300:
+            fail(f"map {kind} @1440: the map is missing or too small: {mp}")
+        elif not lst or lst["right"] > mp["left"] + 1:
+            fail(f"map {kind} @1440: the list should sit left of the map ({lst}, {mp})")
+        if pg.is_visible("[data-map-toggle]"):
+            fail(f"map {kind} @1440: the Map pill should be hidden on desktop")
+        n = pg.locator(".map-town").count()
+        if n < 1:
+            fail(f"map {kind} @1440: no town circles")
+        total = int(re.match(r"(\d+)", pg.inner_text(".result-count")).group(1))
+        held = sum(int(re.match(r"(\d+)", c).group(1)) for c in pg.locator(".map-town").evaluate_all("els => els.map(e => e.getAttribute('data-count'))"))
+        if held != total:
+            fail(f"map {kind} @1440: the circles hold {held}, the list says {total}")
+        run_inplace_checks(pg, f"browse map {kind}", "1440")
+    # keyboard: the skip link shows on focus and jumps past the map; Enter on a circle follows its link
+    go(pg, BASE + MAP_PAGES[0][1])
+    pg.focus(".skip-map")
+    sk = pg.evaluate(box, ".skip-map")
+    if not sk or sk["w"] < 40:
+        fail(f"map @1440: the skip link does not show when focused: {sk}")
+    pg.keyboard.press("Enter")
+    if not pg.evaluate("() => document.activeElement && document.activeElement.id === 'after-map'"):
+        fail("map @1440: Skip the map did not move focus past the map")
+    first = pg.locator(".map-town").last
+    want = first.get_attribute("href")
+    first.focus()
+    with pg.expect_navigation():
+        pg.keyboard.press("Enter")
+    if not pg.url.endswith(want.replace("&amp;", "&")):
+        fail(f"map @1440: Enter on a circle should follow its link {want}, got {pg.url}")
+    for e in errs:
+        fail(f"browse map @1440: console error: {e[:200]}")
+    ctx.close()
+
+    # phone: list first, the pill switches
+    for who in (None, "demo"):
+        ctx = new_context(browser, "390", states.get(who) if who else None)
+        pg = ctx.new_page()
+        errs = []
+        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        label = "signed in" if who else "signed out"
+        for kind, path in MAP_PAGES:
+            go(pg, BASE + path)
+            if not pg.is_visible("#results-list") or pg.is_visible(".map-panel"):
+                fail(f"map {kind} @390 {label}: the list should show first, without the map")
+            pill = pg.locator("[data-map-toggle]")
+            if not pill.is_visible() or pill.inner_text().strip() != "Map":
+                fail(f"map {kind} @390 {label}: the floating Map pill is missing")
+                continue
+            pb = pg.evaluate(box, "[data-map-toggle]")
+            vh = pg.evaluate("() => window.innerHeight")
+            if pb["bottom"] > vh or pb["h"] < 44:
+                fail(f"map {kind} @390 {label}: the pill is not in view or under 44 px: {pb}")
+            if who and pg.locator("nav.tabbar").count():
+                tb = pg.evaluate(box, "nav.tabbar")
+                if pb["bottom"] > tb["top"] + 0.5:
+                    fail(f"map {kind} @390: the pill sits under the tab bar ({pb}, {tb})")
+            pill.click()
+            pg.wait_for_timeout(150)
+            if not pg.is_visible(".map-panel") or pg.is_visible("#results-list"):
+                fail(f"map {kind} @390 {label}: the pill did not switch to the map")
+            if "view=map" not in pg.url or pill.inner_text().strip() != "List":
+                fail(f"map {kind} @390 {label}: after switching the URL should say view=map and the pill List ({pg.url}, {pill.inner_text()!r})")
+            if who is None:
+                run_inplace_checks(pg, f"browse map {kind} phone", "390")
+                # a tap shows the town, its count and a link that searches near it
+                town = pg.locator(".map-town").last  # drawn last, so never under another circle
+                href = town.get_attribute("href")
+                town.click()
+                pg.wait_for_timeout(100)
+                if not pg.is_visible("[data-map-callout]"):
+                    fail(f"map {kind} @390: a tap on a circle did not show its town")
+                else:
+                    t = pg.inner_text("[data-map-callout]")
+                    if town.get_attribute("data-town") not in t or town.get_attribute("data-count") not in t:
+                        fail(f"map {kind} @390: the callout does not name the town and count: {t!r}")
+                    if pg.locator(".map-callout-link").get_attribute("href") != href:
+                        fail(f"map {kind} @390: the callout link is not the town's search")
+                    cb, fb = pg.evaluate(box, "[data-map-callout]"), pg.evaluate(box, ".map-frame")
+                    if cb["left"] < fb["left"] - 1 or cb["right"] > fb["right"] + 1:
+                        fail(f"map {kind} @390: the callout spills out of the map ({cb}, {fb})")
+                    run_inplace_checks(pg, f"browse map {kind} callout", "390", shot=(kind == "venues"))
+                    pg.keyboard.press("Escape")
+                    if pg.is_visible("[data-map-callout]"):
+                        fail(f"map {kind} @390: Escape did not close the callout")
+            pill.click()
+            pg.wait_for_timeout(150)
+            if not pg.is_visible("#results-list") or pg.is_visible(".map-panel") or "view=map" in pg.url:
+                fail(f"map {kind} @390 {label}: the pill did not switch back to the list ({pg.url})")
+        for e in errs:
+            fail(f"browse map @390 {label}: console error: {e[:200]}")
+        ctx.close()
+
+    # no script: the pill is a link to view=map, and the circles are links
+    ctx = browser.new_context(viewport=VIEWPORTS["390"], java_script_enabled=False, is_mobile=True)
+    key = os.environ.get("PREVIEW_KEY")
+    pg = ctx.new_page()
+    if key:
+        pg.goto(BASE + "/preview?key=" + key)
+    go(pg, BASE + MAP_PAGES[0][1])
+    pg.click("[data-map-toggle]")
+    pg.wait_for_load_state("load")
+    if "view=map" not in pg.url or not pg.is_visible(".map-panel") or pg.is_visible("#results-list"):
+        fail(f"map no-JS @390: the pill link did not show the map ({pg.url})")
+    pg.screenshot(path=str(SHOTS / "browse-map-nojs-390.png"))
+    with pg.expect_navigation():
+        pg.locator(".map-town").last.click()
+    if "radius=" not in pg.url or "view=map" in pg.url:
+        fail(f"map no-JS @390: a circle should link to a search near its town ({pg.url})")
     ctx.close()
 
 

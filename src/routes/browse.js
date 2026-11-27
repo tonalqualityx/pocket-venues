@@ -9,6 +9,7 @@ import { artistCard, venueCard, heartButton, pagination, emptyState, placeDatali
 import { savedFor } from "../lib/saves.js";
 import { artistArt } from "../lib/art.js";
 import { inviteOnly } from "../lib/invites.js";
+import { mapPanel } from "../lib/usmap.js";
 
 async function center(ctx) {
   const q = ctx.url.searchParams;
@@ -115,6 +116,49 @@ function headline(kind, total, radius, c) {
   return html`<p class="result-count" aria-live="polite"><strong>${total} ${noun}</strong> within ${radius} miles of ${placeLabel(c)}</p>`;
 }
 
+// ---- the map (plan 6.11a): the list's own results drawn as town circles; a Map pill switches views on phones ----
+const PATHS = { venues: "/venues", artists: "/artists", passing: "/passing-through" };
+/** `view=map` shows the map instead of the list on phones (the pill's link, so it works without JS). Desktop shows both. */
+const viewFrom = (q) => (q.get("view") === "map" ? "map" : "list");
+
+/** A circle's link: a search near that town, with the filters kept and a tighter radius (25 miles, or 10 when that was the search). */
+const townHref = (path, keep, radius) => (t) => {
+  const p = new URLSearchParams(keep);
+  p.delete("page");
+  p.delete("view");
+  p.set("near", `${t.name}, ${t.state}`);
+  p.set("radius", String(Math.min(radius, 25)));
+  return `${path}?${p}`;
+};
+
+function mapPill(path, keep, view) {
+  const p = new URLSearchParams(keep);
+  p.delete("page");
+  if (view === "map") p.delete("view");
+  else p.set("view", "map");
+  const on = view === "map";
+  return html`<a class="map-pill" href="${path}?${p}" data-map-toggle>${icon(on ? "list" : "map")}<span data-map-toggle-text>${on ? "List" : "Map"}</span></a>`;
+}
+
+/** The results column: the headline and note, then the list and the map side by side (desktop) or one at a time (phones). */
+function resultsArea({ kind, res, c, radius, keep, view, note, list }) {
+  const path = PATHS[kind];
+  const many = NOUNS[kind][1];
+  const map = res.total ? mapPanel({ kind, rows: res.all, c, radius, nouns: NOUNS[kind], hrefFor: townHref(path, keep, radius), title: `Map of ${many} near ${placeLabel(c)}` }) : "";
+  const shown = map ? view : "list";
+  return html`<div class="results" data-results data-view="${shown}">
+    ${headline(kind, res.total, radius, c)}
+    <p class="muted small">${note}</p>
+    <div class="results-split${map ? " has-map" : ""}">
+      <div class="results-list" id="results-list">${list}</div>
+      ${map}
+    </div>
+    ${map ? mapPill(path, keep, shown) : ""}
+  </div>`;
+}
+/** Keeps the map view when the filter form is sent from it (the script turns it off and on with the pill). */
+const viewInput = (view) => html`<input type="hidden" name="view" value="map" data-view-input ${view === "map" ? "" : raw("disabled")}>`;
+
 const wider = (radius) => RADII.find((r) => r > radius) || null;
 
 /** No results: what happened, why and what next, with one button. A wider radius first; with none left, clearing the filters; with none on, the next step for the member. */
@@ -182,10 +226,13 @@ export async function venuesPage(ctx) {
   for (const k of ["type", "capacity", "sound", "payment"]) if (f[k]) keep.set(k, f[k]);
   for (const k of ["stay", "food", "piano", "all_ages"]) if (f[k]) keep.set(k, "1");
   for (const g of f.genres) keep.append("genre", g);
+  const view = viewFrom(q);
+  if (view === "map") keep.set("view", "map");
   const body = html`<section class="wrap section browse">
     <h1 class="h2">Venues near ${placeLabel(c)}</h1>
     ${tabs("venues", ctx, c, radius)}
     <form method="get" action="/venues" class="browse-form" data-autosubmit data-browse data-kind="venues">
+      ${viewInput(view)}
       ${searchSummary("venues", c, radius, missed, searchPill({ action: "/venues", c, radius, missed }))}
       ${chipRow([genreChip(f.genres), { href: "#fg-type", sheet: "fg-type", text: f.type ? VENUE_TYPES[f.type] : "Kind of space", on: !!f.type }, toggleChip("/venues", keep, "all_ages", "All ages", f.all_ages), toggleChip("/venues", keep, "stay", "A place to stay", f.stay)], active)}
       <p class="sr" role="status" data-count-live></p>
@@ -198,16 +245,12 @@ export async function venuesPage(ctx) {
           ${group("Pay", "payment", anyOf(VENUE_PAY), f.payment, "radio", "tone-venue")}
           ${group("Genres they like", "genre", genreOpts, f.genres, "checkbox", "tone-venue", "fg-genre")}
         `, active, `/venues?near=${encodeURIComponent(placeLabel(c))}&radius=${radius}`, "venues", res.total)}
-        <div class="results">
-          ${headline("venues", res.total, radius, c)}
-          <p class="muted small">We show towns, never street addresses. Nearest first.</p>
-          ${res.items.length ? html`<div class="grid">${res.items.map((v) => venueCard(v, heartButton(ctx, "venue", v, saved)))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("venues", ctx, c, radius, active)}
-        </div>
+        ${resultsArea({ kind: "venues", res, c, radius, keep, view, note: "We show towns, never street addresses. Nearest first.", list: res.items.length ? html`<div class="grid">${res.items.map((v) => venueCard(v, heartButton(ctx, "venue", v, saved)))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("venues", ctx, c, radius, active) })}
       </div>
     </form>
     ${placeDatalist()}
   </section>`;
-  return page(ctx, { title: `Venues near ${placeLabel(c)}`, description: "Find a living room, barn, backyard or cafe near you that hosts live music.", body, scripts: ["/js/places.js", "/js/browse.js"] });
+  return page(ctx, { title: `Venues near ${placeLabel(c)}`, description: "Find a living room, barn, backyard or cafe near you that hosts live music.", body, scripts: ["/js/places.js", "/js/browse.js", "/js/map.js"] });
 }
 
 // ---- artists ----
@@ -222,10 +265,13 @@ export async function artistsPage(ctx) {
   for (const k of ["medium", "lineup", "payment"]) if (f[k]) keep.set(k, f[k]);
   for (const k of ["all_ages", "touring"]) if (f[k]) keep.set(k, "1");
   for (const g of f.genres) keep.append("genre", g);
+  const view = viewFrom(q);
+  if (view === "map") keep.set("view", "map");
   const body = html`<section class="wrap section browse">
     <h1 class="h2">Artists near ${placeLabel(c)}</h1>
     ${tabs("artists", ctx, c, radius)}
     <form method="get" action="/artists" class="browse-form" data-autosubmit data-browse data-kind="artists">
+      ${viewInput(view)}
       ${searchSummary("artists", c, radius, missed, searchPill({ action: "/artists", c, radius, missed }))}
       ${chipRow([genreChip(f.genres), { href: "#fg-medium", sheet: "fg-medium", text: f.medium ? MEDIUMS[f.medium] : "Medium", on: !!f.medium }, { href: "#fg-lineup", sheet: "fg-lineup", text: f.lineup ? LINEUPS[f.lineup] : "Lineup", on: !!f.lineup }, toggleChip("/artists", keep, "all_ages", "All ages", f.all_ages), toggleChip("/artists", keep, "touring", "Passing through soon", f.touring)], active)}
       <p class="sr" role="status" data-count-live></p>
@@ -237,16 +283,12 @@ export async function artistsPage(ctx) {
           <fieldset class="fgroup"><legend class="flabel">Also</legend><div class="choice-row">${toggle("touring", "Passing through soon", f.touring)}${toggle("all_ages", "All ages friendly", f.all_ages)}</div></fieldset>
           ${group("Genres", "genre", genreOpts, f.genres, "checkbox", "tone-artist", "fg-genre")}
         `, active, `/artists?near=${encodeURIComponent(placeLabel(c))}&radius=${radius}`, "artists", res.total)}
-        <div class="results">
-          ${headline("artists", res.total, radius, c)}
-          <p class="muted small">Nearest first. Every artist lives in or near the town shown.</p>
-          ${res.items.length ? html`<div class="grid">${res.items.map((a) => artistCard(a, heartButton(ctx, "artist", a, saved)))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("artists", ctx, c, radius, active)}
-        </div>
+        ${resultsArea({ kind: "artists", res, c, radius, keep, view, note: "Nearest first. Every artist lives in or near the town shown.", list: res.items.length ? html`<div class="grid">${res.items.map((a) => artistCard(a, heartButton(ctx, "artist", a, saved)))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("artists", ctx, c, radius, active) })}
       </div>
     </form>
     ${placeDatalist()}
   </section>`;
-  return page(ctx, { title: `Artists near ${placeLabel(c)}`, description: "Find musicians who play living rooms, barns and backyards near you.", body, scripts: ["/js/places.js", "/js/browse.js"] });
+  return page(ctx, { title: `Artists near ${placeLabel(c)}`, description: "Find musicians who play living rooms, barns and backyards near you.", body, scripts: ["/js/places.js", "/js/browse.js", "/js/map.js"] });
 }
 
 // ---- passing through ----
@@ -302,11 +344,14 @@ export async function passingPage(ctx) {
   if (from) keep.set("from", from);
   if (to) keep.set("to", to);
   for (const g of f.genres) keep.append("genre", g);
+  const view = viewFrom(q);
+  if (view === "map") keep.set("view", "map");
   const body = html`<section class="wrap section browse">
     <h1 class="h2">Passing through near ${placeLabel(c)}</h1>
     <p class="lead lead-sm">Artists on the road post their dates here. If you have a room on the route, say hello.</p>
     ${tabs("passing", ctx, c, radius)}
     <form method="get" action="/passing-through" class="browse-form" data-autosubmit data-browse data-kind="passing">
+      ${viewInput(view)}
       ${searchSummary("passing", c, radius, missed, searchPill({ action: "/passing-through", c, radius, missed }))}
       ${chipRow([...datePills(keep, from, to), genreChip(f.genres)], active)}
       <p class="sr" role="status" data-count-live></p>
@@ -315,16 +360,12 @@ export async function passingPage(ctx) {
           <fieldset class="fgroup" id="fg-dates"><legend class="flabel">Dates</legend><div class="date-pair"><div class="field"><label class="label" for="from">From</label><input class="input" type="date" id="from" name="from" value="${from}"></div><div class="field"><label class="label" for="to">To</label><input class="input" type="date" id="to" name="to" value="${to}"></div></div></fieldset>
           ${group("Genres", "genre", genreOpts, f.genres, "checkbox", "tone-artist", "fg-genre")}
         `, active, `/passing-through?near=${encodeURIComponent(placeLabel(c))}&radius=${radius}`, "passing", res.total)}
-        <div class="results">
-          ${headline("passing", res.total, radius, c)}
-          <p class="muted small">Soonest first. Only future dates show.</p>
-          ${res.items.length ? html`<div class="stopgrid">${res.items.map((s) => stopCard(s))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("passing", ctx, c, radius, active)}
-        </div>
+        ${resultsArea({ kind: "passing", res, c, radius, keep, view, note: "Soonest first. Only future dates show.", list: res.items.length ? html`<div class="stopgrid">${res.items.map((s) => stopCard(s))}</div>${pagination(keep, res.page, res.pages)}` : emptyFor("passing", ctx, c, radius, active) })}
       </div>
     </form>
     ${placeDatalist()}
   </section>`;
-  return page(ctx, { title: `Passing through near ${placeLabel(c)}`, description: "Touring musicians and the dates they will be near you.", body, scripts: ["/js/places.js", "/js/browse.js"] });
+  return page(ctx, { title: `Passing through near ${placeLabel(c)}`, description: "Touring musicians and the dates they will be near you.", body, scripts: ["/js/places.js", "/js/browse.js", "/js/map.js"] });
 }
 
 // ---- home ----
