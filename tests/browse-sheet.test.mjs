@@ -112,7 +112,7 @@ test("browse pages carry the summary line, the quick chips and a form that still
   assert.match(v, /src="\/js\/browse\.js"/);
   const a = (await anon.get(`/artists?${q()}`)).text;
   const an = [...a.match(/<ul class="fchips"[\s\S]*?<\/ul>/)[0].matchAll(/<a class="fchip[^>]*>([\s\S]*?)<\/a>/g)].map((m) => stripTags(m[1]).trim());
-  assert.deepEqual(an, ["Filters", "Genre", "Lineup", "All ages", "Passing through soon"]);
+  assert.deepEqual(an, ["Filters", "Genre", "Medium", "Lineup", "All ages", "Passing through soon"]);
   assert.match(a, /data-one="artist" data-many="artists"/);
   // a place we could not find keeps the editor open
   const missed = (await anon.get("/venues?near=Nowheresville%2C%20ZZ&radius=25")).text;

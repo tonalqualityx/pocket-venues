@@ -1,6 +1,6 @@
 import { html, raw, esc } from "../lib/html.js";
 import { artistArt, venueArt } from "../lib/art.js";
-import { label, GENRES, VENUE_TYPES, CAPACITY, LINEUPS, SET_LENGTHS, ARTIST_PAY, VENUE_PAY } from "../lib/options.js";
+import { label, MEDIUMS, GENRES, VENUE_TYPES, CAPACITY, LINEUPS, SET_LENGTHS, ARTIST_PAY, VENUE_PAY } from "../lib/options.js";
 import { fmtMonthYear } from "../lib/dates.js";
 import { turnstileOn } from "../lib/turnstile.js";
 
@@ -112,7 +112,7 @@ export function artistCard(a, heart = "") {
     <div class="card-body">
       <h3 class="card-title"><a class="card-link" href="/a/${a.slug}">${a.name}</a></h3>
       <p class="card-meta">${a.place_name}, ${a.place_state}${distanceText(a)}</p>
-      ${genreChips(a.genres, "artist", 2)}
+      ${a.medium && a.medium !== "music" ? html`<ul class="chips" aria-label="Medium"><li class="chip chip-artist">${label(MEDIUMS, a.medium)}</li></ul>` : ""}${genreChips(a.genres, "artist", 2)}
       <p class="card-text">${firstSentence(a.bio, 110)}</p>
       <p class="card-foot">${label(LINEUPS, a.lineup)}${a.is_demo ? html` ${demoBadge()}` : ""}</p>
     </div>

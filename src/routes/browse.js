@@ -2,7 +2,7 @@ import { html, raw } from "../lib/html.js";
 import { redirect, json } from "../lib/http.js";
 import { resolvePlace, defaultPlace, searchPlaces, placeLabel } from "../lib/geo.js";
 import { searchArtists, searchVenues, searchStops } from "../lib/queries.js";
-import { RADII, GENRES, GENRE_SET, LINEUPS, ARTIST_PAY, VENUE_TYPES, CAPACITY, SOUND, VENUE_PAY, label } from "../lib/options.js";
+import { RADII, GENRES, GENRE_SET, MEDIUMS, LINEUPS, ARTIST_PAY, VENUE_TYPES, CAPACITY, SOUND, VENUE_PAY, label } from "../lib/options.js";
 import { fmtRange, fmtDay, today, isDate, thisWeekend, nextDays } from "../lib/dates.js";
 import { page } from "../views/layout.js";
 import { artistCard, venueCard, heartButton, pagination, emptyState, placeDatalist, icon, genreChips, artistMedia } from "../views/components.js";
@@ -151,7 +151,7 @@ function baseParams(c, radius, extra = {}) {
 
 // ---- the filters, read once and used by both the pages and the count ----
 const venueFilters = (q, radius, pg) => ({ radius, page: pg, genres: genresFrom(q), type: pick(q, "type", VENUE_TYPES), capacity: pick(q, "capacity", CAPACITY), sound: pick(q, "sound", SOUND), payment: pick(q, "payment", VENUE_PAY), stay: !!q.get("stay"), food: !!q.get("food"), piano: !!q.get("piano"), all_ages: !!q.get("all_ages") });
-const artistFilters = (q, radius, pg) => ({ radius, page: pg, genres: genresFrom(q), lineup: pick(q, "lineup", LINEUPS), payment: pick(q, "payment", ARTIST_PAY), all_ages: !!q.get("all_ages"), touring: !!q.get("touring") });
+const artistFilters = (q, radius, pg) => ({ radius, page: pg, genres: genresFrom(q), medium: pick(q, "medium", MEDIUMS), lineup: pick(q, "lineup", LINEUPS), payment: pick(q, "payment", ARTIST_PAY), all_ages: !!q.get("all_ages"), touring: !!q.get("touring") });
 const stopFilters = (q, radius, pg) => ({ radius, page: pg, genres: genresFrom(q), from: isDate(q.get("from")) ? q.get("from") : "", to: isDate(q.get("to")) ? q.get("to") : "" });
 const KINDS = {
   venues: { filters: venueFilters, search: searchVenues },
@@ -217,9 +217,9 @@ export async function artistsPage(ctx) {
   const f = artistFilters(q, radius, pg);
   const res = await searchArtists(ctx.env, c, f);
   const saved = await savedFor(ctx, { artists: res.items });
-  const active = f.genres.length + ["lineup", "payment"].filter((k) => f[k]).length + ["all_ages", "touring"].filter((k) => f[k]).length;
+  const active = f.genres.length + ["medium", "lineup", "payment"].filter((k) => f[k]).length + ["all_ages", "touring"].filter((k) => f[k]).length;
   const keep = baseParams(c, radius);
-  for (const k of ["lineup", "payment"]) if (f[k]) keep.set(k, f[k]);
+  for (const k of ["medium", "lineup", "payment"]) if (f[k]) keep.set(k, f[k]);
   for (const k of ["all_ages", "touring"]) if (f[k]) keep.set(k, "1");
   for (const g of f.genres) keep.append("genre", g);
   const body = html`<section class="wrap section browse">
@@ -227,10 +227,11 @@ export async function artistsPage(ctx) {
     ${tabs("artists", ctx, c, radius)}
     <form method="get" action="/artists" class="browse-form" data-autosubmit data-browse data-kind="artists">
       ${searchSummary("artists", c, radius, missed, searchPill({ action: "/artists", c, radius, missed }))}
-      ${chipRow([genreChip(f.genres), { href: "#fg-lineup", sheet: "fg-lineup", text: f.lineup ? LINEUPS[f.lineup] : "Lineup", on: !!f.lineup }, toggleChip("/artists", keep, "all_ages", "All ages", f.all_ages), toggleChip("/artists", keep, "touring", "Passing through soon", f.touring)], active)}
+      ${chipRow([genreChip(f.genres), { href: "#fg-medium", sheet: "fg-medium", text: f.medium ? MEDIUMS[f.medium] : "Medium", on: !!f.medium }, { href: "#fg-lineup", sheet: "fg-lineup", text: f.lineup ? LINEUPS[f.lineup] : "Lineup", on: !!f.lineup }, toggleChip("/artists", keep, "all_ages", "All ages", f.all_ages), toggleChip("/artists", keep, "touring", "Passing through soon", f.touring)], active)}
       <p class="sr" role="status" data-count-live></p>
       <div class="browse-layout">
         ${filtersShell(html`
+          ${group("Medium", "medium", anyOf(MEDIUMS), f.medium, "radio", "tone-artist", "fg-medium")}
           ${group("Lineup", "lineup", anyOf(LINEUPS), f.lineup, "radio", "tone-artist", "fg-lineup")}
           ${group("Pay", "payment", anyOf(ARTIST_PAY), f.payment, "radio", "tone-artist")}
           <fieldset class="fgroup"><legend class="flabel">Also</legend><div class="choice-row">${toggle("touring", "Passing through soon", f.touring)}${toggle("all_ages", "All ages friendly", f.all_ages)}</div></fieldset>

@@ -4,7 +4,7 @@ import { Fields } from "../lib/validate.js";
 import { resolvePlace } from "../lib/geo.js";
 import { nowIso, today } from "../lib/dates.js";
 import { computeAlerts } from "../lib/alerts.js";
-import { GENRE_SET, TRAVEL, LINEUPS, SET_LENGTHS, ORIGINALS, ARTIST_PAY, PA, ACCENTS, VENUE_TYPES, CAPACITY, FORMATS, SOUND, OFFERS, VENUE_PAY, ALERT_RADII } from "../lib/options.js";
+import { GENRE_SET, TRAVEL, MEDIUMS, LINEUPS, SET_LENGTHS, ORIGINALS, ARTIST_PAY, PA, ACCENTS, VENUE_TYPES, CAPACITY, FORMATS, SOUND, OFFERS, VENUE_PAY, ALERT_RADII } from "../lib/options.js";
 import { artistBySlug, venueBySlug, ownedArtist, ownedVenue, upcomingStopsForArtist, isVisible, tourById, stopsForTour, artistPublicById } from "../lib/queries.js";
 import { notFound } from "../views/layout.js";
 import { savedFor } from "../lib/saves.js";
@@ -75,13 +75,14 @@ export const ARTIST_READ = {
     return { name, ...(place ? { place_id: place.id } : {}), genres: JSON.stringify(genres), bio, accent, status };
   },
   async music(ctx, f) {
+    const medium = f.choice("medium", MEDIUMS) || "music";
     const lineup = f.choice("lineup", LINEUPS, "solo");
     const set_length = f.choice("set_length", SET_LENGTHS, "60");
     const originals = f.choice("originals", ORIGINALS, "originals");
     const embeds = f.embeds();
     const website = f.url("website", { label: "Your website" });
     const social = f.url("social", { label: "Your social link" });
-    return { lineup, set_length, originals, embeds: JSON.stringify(embeds), website, social };
+    return { medium, lineup, set_length, originals, embeds: JSON.stringify(embeds), website, social };
   },
   async shows(ctx, f) {
     const payment = f.choice("payment", ARTIST_PAY, "tips");
@@ -137,7 +138,7 @@ export const VENUE_READ = {
 // A form that comes without a tab name (an old client, or a new profile) carries whichever tabs have one of these fields.
 const ARTIST_MARK = {
   basics: ["name", "place", "bio"],
-  music: ["lineup", "set_length", "originals", "embed1", "embed2", "embed3", "website", "social"],
+  music: ["medium", "lineup", "set_length", "originals", "embed1", "embed2", "embed3", "website", "social"],
   shows: ["payment", "travel_radius", "needs_pa"],
   contact: ["contact_method", "contact_value"],
 };

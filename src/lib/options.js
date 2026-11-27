@@ -9,6 +9,7 @@ export const GENRES = [
 export const RADII = [10, 25, 50, 100, 250];
 export const ALERT_RADII = [25, 50, 100, 150];
 
+export const MEDIUMS = { music: "Music", comedy: "Comedy", theatre: "Theatre", spoken_word: "Spoken word", other: "Other" };
 export const LINEUPS = { solo: "Solo", duo: "Duo", trio: "Trio", band: "Band of 4 or more" };
 export const SET_LENGTHS = { 30: "30 minutes", 45: "45 minutes", 60: "60 minutes", 90: "90 minutes or more" };
 export const ORIGINALS = { originals: "All originals", mostly: "Mostly originals", mix: "A mix", covers: "Mostly covers" };

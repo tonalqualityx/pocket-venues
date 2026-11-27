@@ -268,6 +268,7 @@ def main():
             ("home", "/", 200),
             ("artists", "/artists", 200),
             ("artists filtered", "/artists?near=Burlington%2C+VT&radius=100&genre=Folk&touring=1", 200),
+            ("artists medium", "/artists?near=Burlington%2C+VT&radius=250&medium=comedy", 200),
             ("artists empty", "/artists?near=Fairbanks%2C+AK&radius=10", 200),
             ("venues empty", "/venues?near=Fairbanks%2C+AK&radius=10", 200),
             ("venues empty filtered", "/venues?near=Fairbanks%2C+AK&radius=250&type=barn", 200),
@@ -1535,6 +1536,31 @@ def browse_sheet(browser):
             fail(f"{kind}: the genre picked in the sheet did not reach the URL ({pg.url})")
         if pg.locator("ul.fchips a.fchip.is-on:has-text('Genre')").count() != 1:
             fail(f"{kind}: the Genre chip is not filled after a genre was chosen")
+    # artists: the Medium chip opens the sheet at its group, choosing one keeps the count honest, and the chip fills
+    go(pg, BASE + "/artists?near=Burlington%2C+VT&radius=250")
+    pg.click("ul.fchips a.fchip:has-text('Medium')")
+    pg.wait_for_selector("dialog.sheet[open]")
+    if not pg.evaluate("() => document.querySelector('#fg-medium').contains(document.activeElement)"):
+        fail("artists: the Medium chip did not put focus in the medium group")
+    pg.locator("dialog.sheet #fg-medium input[value=comedy]").check(force=True)
+    pg.wait_for_timeout(700)
+    nm, tm = button_count()
+    if nm is None or nm != api_count("artists"):
+        fail(f"artists: after choosing Comedy the sheet button says {tm!r}, the endpoint says {api_count('artists')}")
+    run_inplace_checks(pg, "artists medium sheet open", "390", shot=False)
+    pg.click("dialog.sheet [data-show-button]")
+    pg.wait_for_load_state("load")
+    if "medium=comedy" not in pg.url:
+        fail(f"artists: the medium picked in the sheet did not reach the URL ({pg.url})")
+    if pg.locator("ul.fchips a.fchip.is-on:has-text('Comedy')").count() != 1:
+        fail("artists: the Medium chip is not filled and named after Comedy")
+    if nm:
+        m = re.search(r"(\d+)\s+artists?\s+within", pg.inner_text(".result-count"))
+        if not m or int(m.group(1)) != nm:
+            fail(f"artists: medium sheet said {nm}, the page says {pg.inner_text('.result-count')!r}")
+    if pg.locator("article.card-artist ul[aria-label=Medium] li:has-text('Comedy')").count() != nm:
+        fail("artists: every card in a Comedy search should carry the Comedy chip")
+    pg.screenshot(path=str(SHOTS / "browse-artists-medium-390.png"))
     # a zero result reads sensibly and stops the button
     go(pg, BASE + "/venues?near=Fairbanks%2C+AK&radius=10")
     pg.click("a.fchip-filters")

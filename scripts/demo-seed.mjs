@@ -174,6 +174,10 @@ A.forEach((a, i) => {
   out.push(`INSERT INTO artists (id, user_id, slug, name, genres, bio, place_id, travel_radius, lineup, set_length, originals, payment, payment_min, embeds, website, social, contact_method, contact_value, accent, needs_power, needs_pa, needs_stay, all_ages, status, is_demo, created_at, updated_at) VALUES (${id}, ${uid}, ${q(s)}, ${q(name)}, ${json(genres)}, ${q(bio)}, ${place(pl)}, ${travel}, ${q(lineup)}, ${q(String(set))}, ${q(originals)}, ${q(payment)}, ${payment === "guarantee" ? 150 : "NULL"}, ${json(embedObjs)}, ${i % 3 === 0 ? q("https://example.invalid/" + s) : "NULL"}, ${i % 4 === 1 ? q("https://example.invalid/social/" + s) : "NULL"}, 'email', ${q(s + "@example.invalid")}, ${q(accent)}, ${needs.power}, ${q(needs.pa)}, ${needs.stay}, ${allAges}, 'active', 1, ${q(created + "T14:00:00.000Z")}, ${q(created + "T14:00:00.000Z")});`);
 });
 
+// A few artists who are not music, so the medium filter and chip have something to show (plan 6.11b). Everyone else is music.
+const MEDIUM_BY_NAME = { "Cassius Reed": "comedy", "Sunny Halloran": "theatre", "Gus Abernathy": "spoken_word", "Moth Hour": "other" };
+for (const [name, medium] of Object.entries(MEDIUM_BY_NAME)) out.push(`UPDATE artists SET medium = ${q(medium)} WHERE id = ${artistRows.find((r) => r.name === name).id};`);
+
 const venueRows = [];
 V.forEach((v, i) => {
   const [o, name, pl, type, cap, desc, genres, formats, sound, offers, payment, allAges, access, alerts, created, address] = v;

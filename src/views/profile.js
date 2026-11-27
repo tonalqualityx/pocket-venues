@@ -1,5 +1,5 @@
 import { html, raw, safeHref } from "../lib/html.js";
-import { label, LINEUPS, SET_LENGTHS, ORIGINALS, ARTIST_PAY, PA, VENUE_TYPES, CAPACITY, FORMATS, SOUND, OFFERS, VENUE_PAY, DRAW, TOUR_NEEDS } from "../lib/options.js";
+import { label, MEDIUMS, LINEUPS, SET_LENGTHS, ORIGINALS, ARTIST_PAY, PA, VENUE_TYPES, CAPACITY, FORMATS, SOUND, OFFERS, VENUE_PAY, DRAW, TOUR_NEEDS } from "../lib/options.js";
 import { EMBED_LABEL, EMBED_HEIGHT } from "../lib/embeds.js";
 import { fmtRange } from "../lib/dates.js";
 import { page, NOTICES } from "./layout.js";
@@ -66,7 +66,7 @@ export async function artistProfile(ctx, a, { stops, owner, saved = null }) {
           ${trustLine(a)}
           <p class="hero-place">${icon("pin")}${a.place_name}, ${a.place_state}</p>
           ${genreChips(a.genres, "hero")}
-          <p class="hero-facts">${label(LINEUPS, a.lineup)} · ${label(SET_LENGTHS, a.set_length)} · ${label(ORIGINALS, a.originals)}</p>
+          <p class="hero-facts">${label(MEDIUMS, a.medium)} · ${label(LINEUPS, a.lineup)} · ${label(SET_LENGTHS, a.set_length)} · ${label(ORIGINALS, a.originals)}</p>
           <div class="hero-actions">${helloButtons(ctx, "a", a.slug, owner, `/dashboard/artists/${a.id}/edit`)}${heartButton(ctx, "artist", a, saved, "hero")}${a.on_tour ? html`<a class="btn btn-tour" href="#passing">${icon("calendar")}Passing through soon</a>` : ""}</div>
         </div>
       </div>

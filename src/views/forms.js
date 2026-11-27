@@ -1,5 +1,5 @@
 import { html, raw } from "../lib/html.js";
-import { GENRES, LINEUPS, SET_LENGTHS, ORIGINALS, ARTIST_PAY, TRAVEL, PA, CONTACT_METHODS, ACCENTS, VENUE_TYPES, CAPACITY, FORMATS, SOUND, OFFERS, VENUE_PAY, ALERT_RADII, DRAW, TOUR_NEEDS } from "../lib/options.js";
+import { GENRES, MEDIUMS, LINEUPS, SET_LENGTHS, ORIGINALS, ARTIST_PAY, TRAVEL, PA, CONTACT_METHODS, ACCENTS, VENUE_TYPES, CAPACITY, FORMATS, SOUND, OFFERS, VENUE_PAY, ALERT_RADII, DRAW, TOUR_NEEDS } from "../lib/options.js";
 import { parsePlaceText } from "../lib/geo.js";
 import { fmtRange, today, addMonths, STOP_MAX_MONTHS, STOP_MAX_DAYS } from "../lib/dates.js";
 import { page } from "./layout.js";
@@ -94,12 +94,12 @@ const visibility = (label, v) => section("Visibility", "", selectField({ name: "
 
 // ---------------- artist ----------------
 export function artistDefaults() {
-  return { name: "", place: "", genres: [], bio: "", lineup: "solo", set_length: "60", originals: "originals", payment: "tips", payment_min: "", travel_radius: "50", accent: "clay", needs_pa: "own", needs_power: "", needs_stay: "", all_ages: "1", website: "", social: "", contact_method: "email", contact_value: "", embed1: "", embed2: "", embed3: "", status: "active" };
+  return { name: "", place: "", genres: [], bio: "", medium: "music", lineup: "solo", set_length: "60", originals: "originals", payment: "tips", payment_min: "", travel_radius: "50", accent: "clay", needs_pa: "own", needs_power: "", needs_stay: "", all_ages: "1", website: "", social: "", contact_method: "email", contact_value: "", embed1: "", embed2: "", embed3: "", status: "active" };
 }
 
 export function artistValuesFromRow(a) {
   return {
-    name: a.name, place: `${a.place_name}, ${a.place_state}`, genres: a.genres, bio: a.bio, lineup: a.lineup, set_length: String(a.set_length), originals: a.originals, payment: a.payment,
+    name: a.name, place: `${a.place_name}, ${a.place_state}`, genres: a.genres, bio: a.bio, medium: a.medium, lineup: a.lineup, set_length: String(a.set_length), originals: a.originals, payment: a.payment,
     payment_min: a.payment_min ?? "", travel_radius: String(a.travel_radius), accent: a.accent, needs_pa: a.needs_pa, needs_power: a.needs_power ? "1" : "", needs_stay: a.needs_stay ? "1" : "", all_ages: a.all_ages ? "1" : "",
     website: a.website || "", social: a.social || "", contact_method: a.contact_method, contact_value: a.contact_value,
     embed1: a.embeds[0]?.url || "", embed2: a.embeds[1]?.url || "", embed3: a.embeds[2]?.url || "", status: a.status,
@@ -111,7 +111,7 @@ export function artistEditor(ctx, { row, values, errors = {}, then = "", tab = "
   const editing = !!row;
   if (!editing) tab = "basics";
   const pl = parsePlaceText(v.place);
-  const mock = { slug: "preview", name: v.name || "Your name", place_name: pl.name || "Your town", place_state: pl.state || "", genres: v.genres.length ? v.genres : ["Folk"], bio: v.bio || "A few words about your music show up here.", lineup: v.lineup, accent: v.accent, image_key: row?.image_key || null, on_tour: false, is_demo: false };
+  const mock = { slug: "preview", name: v.name || "Your name", place_name: pl.name || "Your town", place_state: pl.state || "", genres: v.genres.length ? v.genres : ["Folk"], bio: v.bio || "A few words about your music show up here.", medium: v.medium, lineup: v.lineup, accent: v.accent, image_key: row?.image_key || null, on_tour: false, is_demo: false };
   const panels = {
     basics: () => html`${section("The basics", "",
         textField({ name: "name", label: "Artist or band name", value: v.name, error: errors.name, maxlength: 80, required: true, autocomplete: "off", dataset: "data-slug-source" }),
@@ -123,6 +123,7 @@ export function artistEditor(ctx, { row, values, errors = {}, then = "", tab = "
       ${section("Photo and color", "", photoEdit(row, errors.photo, "name", artistMedia(mock, "photo-art")), accentGroup(v.accent))}
       ${editing ? (row.status === "draft" ? draftNote("artist", row) : visibility("Visibility", v)) : ""}`,
     music: () => html`${section("How you play", "",
+        choiceGroup({ name: "medium", legend: "What you do", options: MEDIUMS, value: v.medium, error: errors.medium, tone: "tone-artist" }),
         choiceGroup({ name: "lineup", legend: "Lineup", options: LINEUPS, value: v.lineup, error: errors.lineup, tone: "tone-artist" }),
         choiceGroup({ name: "set_length", legend: "Usual set length", options: SET_LENGTHS, value: v.set_length, error: errors.set_length, tone: "tone-artist" }),
         choiceGroup({ name: "originals", legend: "Originals or covers", options: ORIGINALS, value: v.originals, error: errors.originals, tone: "tone-artist" }),

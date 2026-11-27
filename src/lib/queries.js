@@ -4,7 +4,7 @@ import { bbox, haversine } from "./geo.js";
 import { today } from "./dates.js";
 import { parseJsonArray } from "./options.js";
 
-const A_PUBLIC = `a.id, a.user_id, a.slug, a.name, a.image_id, a.genres, a.bio, a.place_id, a.travel_radius, a.lineup, a.set_length,
+const A_PUBLIC = `a.id, a.user_id, a.slug, a.name, a.image_id, a.genres, a.bio, a.place_id, a.travel_radius, a.medium, a.lineup, a.set_length,
   a.originals, a.payment, a.payment_min, a.embeds, a.website, a.social, a.accent, a.needs_power, a.needs_pa, a.needs_stay,
   a.all_ages, a.status, a.admin_hidden, a.is_demo, a.created_at`;
 const V_PUBLIC = `v.id, v.user_id, v.slug, v.name, v.image_id, v.type, v.capacity, v.description, v.genres, v.formats, v.sound, v.offers,
@@ -83,6 +83,7 @@ export async function searchArtists(env, c, f) {
   const b = bbox(c.lat, c.lng, f.radius);
   const where = [`a.status = 'active'`, `a.admin_hidden = 0`, `p.lat BETWEEN ? AND ?`, `p.lng BETWEEN ? AND ?`];
   const binds = [today(), b.minLat, b.maxLat, b.minLng, b.maxLng];
+  if (f.medium) (where.push("a.medium = ?"), binds.push(f.medium));
   if (f.lineup) (where.push("a.lineup = ?"), binds.push(f.lineup));
   if (f.payment) (where.push("a.payment = ?"), binds.push(f.payment));
   if (f.all_ages) where.push("a.all_ages = 1");
