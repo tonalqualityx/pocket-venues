@@ -4,6 +4,8 @@ Free, two-sided discovery for house concerts: hosts find artists, artists find r
 "passing through" dates so hosts on the route get a heads up. No booking, payments, chat or ticketing.
 Source of truth: `SPEC.md`. Research: `research/`.
 
+The code lives in the private GitHub repo `tonalqualityx/pocket-venues` (https://github.com/tonalqualityx/pocket-venues). The remote is `origin` and the branch is `master`.
+
 One Cloudflare Worker with static assets, D1, `send_email` and a daily cron. Server-rendered HTML, a little
 vanilla JS for enhancement only. **Zero npm dependencies** (`package.json` has scripts only; wrangler is global).
 
