@@ -71,8 +71,17 @@ def new_context(browser, vp, state=None):
     return ctx
 
 
+# The real Turnstile widget (the preview's key) logs its own errors from inside Cloudflare's challenge frame. They are not ours.
+TURNSTILE_FRAME = "https://challenges.cloudflare.com/"
+
+
+def our_error(m):
+    """A console error from our own pages and scripts (not from inside the Turnstile frame)."""
+    return m.type == "error" and not (m.location or {}).get("url", "").startswith(TURNSTILE_FRAME)
+
+
 def attach_listeners(page, bag):
-    page.on("console", lambda m: bag["console"].append(f"{m.type}: {m.text}") if m.type == "error" else None)
+    page.on("console", lambda m: bag["console"].append(f"{m.type}: {m.text}") if our_error(m) else None)
     page.on("pageerror", lambda e: bag["console"].append(f"pageerror: {e}"))
     page.on("requestfailed", lambda r: bag["failed"].append(f"{r.url} {r.failure}") if r.url.startswith(BASE) else None)
     page.on("response", lambda r: bag["bad"].append(f"{r.status} {r.url}") if r.url.startswith(BASE) and r.status >= 400 and r.request.resource_type != "document" else None)
@@ -151,9 +160,9 @@ def make_invite(browser):
     codes in the preview database and passes them in SMOKE_INVITE_CODES (comma separated)."""
     pre = [c for c in os.environ.get("SMOKE_INVITE_CODES", "").split(",") if c]
     if pre:
-        code = pre[INVITER.setdefault("used", 0) % len(pre)]
+        INVITER["last"] = INVITER.setdefault("used", 0) % len(pre)
         INVITER["used"] += 1
-        return "/join?code=" + code
+        return "/join?code=" + pre[INVITER["last"]]
     ctx = new_context(browser, "1440", INVITER["state"])
     pg = ctx.new_page()
     go(pg, BASE + "/invites")
@@ -164,6 +173,16 @@ def make_invite(browser):
     link = pg.input_value("[data-invite-link]")
     ctx.close()
     return link.replace(BASE, "")
+
+
+def minted_link():
+    """The sign-in link scripts/remote-smoke.sh made for the invite make_invite last handed out, or None on a local run.
+    The preview runs the real Turnstile widget, which a headless browser cannot pass, so a remote run skips the sign-in form
+    and opens the link the form would have shown (bound to the same invite, so the new account is still made from it)."""
+    links = [l for l in os.environ.get("SMOKE_SIGNIN_LINKS", "").split(",") if l]
+    if not links or "last" not in INVITER:
+        return None
+    return "/auth/verify?token=" + links[INVITER["last"] % len(links)].split("|", 1)[1]
 
 
 def ui_sign_in(page, email, via="/signin"):
@@ -202,6 +221,8 @@ def main():
         states = {}
         # On the shared preview the admin link is off by design (DEMO_SHOW_ADMIN_LINK=false), so skip admin there.
         who_list = (("demo", "demo@pocketvenues.com"),) if os.environ.get("PREVIEW_KEY") else (("demo", "demo@pocketvenues.com"), ("admin", "admin@pocketvenues.com"))
+        if os.environ.get("SMOKE_DEMO_SESSION"):  # remote run: scripts/remote-smoke.sh made a session, the form is behind Turnstile
+            cache[f"{BASE}|demo@pocketvenues.com"] = os.environ["SMOKE_DEMO_SESSION"]
         for who, email in who_list:
             key = f"{BASE}|{email}"
             state = None
@@ -339,14 +360,18 @@ def main():
             email = f"smoke-{int(time.time())}-{random.randint(100, 999)}@example.test"
             join = make_invite(browser)
             check_page(pg, "join", join, vp)
-            pg.fill("input[name=email]", email)
-            pg.wait_for_timeout(2300)
-            wait_turnstile(pg)
-            pg.click("main button[type=submit]")
-            pg.wait_for_selector("[data-demo-link]")
-            # the sent page is a POST response; check it in place
-            run_inplace_checks(pg, "signin sent", vp)
-            link = pg.get_attribute("[data-demo-link]", "href")
+            link = minted_link()
+            if link:
+                print(f"  skip  signin sent @{vp} (the form needs Turnstile, which a remote run cannot pass)")
+            else:
+                pg.fill("input[name=email]", email)
+                pg.wait_for_timeout(2300)
+                wait_turnstile(pg)
+                pg.click("main button[type=submit]")
+                pg.wait_for_selector("[data-demo-link]")
+                # the sent page is a POST response; check it in place
+                run_inplace_checks(pg, "signin sent", vp)
+                link = pg.get_attribute("[data-demo-link]", "href")
             check_page(pg, "verify", link, vp)
             pg.click("text=Sign me in")
             pg.wait_for_load_state("networkidle")
@@ -450,7 +475,7 @@ def tour_editor_steps(browser, states, vp, aid):
     pg = ctx.new_page()
     errors = []
     pg.on("pageerror", lambda e: errors.append(str(e)))
-    pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    pg.on("console", lambda m: errors.append(m.text) if our_error(m) else None)
     go(pg, BASE + f"/dashboard/tours/new?artist={aid}")
     run_inplace_checks(pg, "tour new route", vp)
     pg.fill("input[name=title]", "Smoke Run")
@@ -771,6 +796,9 @@ def session_state(cookie):
 def empty_scenarios(browser, states):
     """Empty states made on purpose, each at both widths: sand band, one button, axe. The home rail is emptied by pointing the default place
     at Fairbanks, AK for the length of the check and putting it back to Burlington, VT after."""
+    if os.environ.get("PREVIEW_KEY"):  # the fixtures sign in as the admin and read the local database; neither exists on the preview
+        print("  skip  empty states made on purpose (local only: they need the admin and the local database)")
+        return
     fx = fixture("members")
     if not fx:
         return
@@ -890,6 +918,8 @@ def saved_checks(browser, states):
     local = "127.0.0.1" in BASE or "localhost" in BASE
     ctx = browser.new_context(viewport=VIEWPORTS["1440"], java_script_enabled=False, storage_state=states["demo"], extra_http_headers={"CF-Connecting-IP": fake_ip()} if local else {})
     pg = ctx.new_page()
+    if os.environ.get("PREVIEW_KEY"):
+        pg.goto(BASE + "/preview?key=" + os.environ["PREVIEW_KEY"])
     go(pg, BASE + "/venues?radius=250")
     btn = pg.locator("button.heart-btn").first
     key = btn.get_attribute("data-heart")
@@ -936,7 +966,7 @@ def behaviour(browser, states, aid, vid):
     ctx = new_context(browser, "390")
     pg = ctx.new_page()
     errs = []
-    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    pg.on("console", lambda m: errs.append(m.text) if our_error(m) else None)
     go(pg, BASE + "/")
     # mobile menu opens and links work
     pg.click("summary.menu-btn")
@@ -1040,12 +1070,16 @@ def ui_new_user(page, label):
     """A brand-new, welcomed account made through the real forms."""
     email = f"{label}-{int(time.time())}-{random.randint(1000, 9999)}@example.test"
     go(page, BASE + make_invite(page.context.browser))
-    page.fill("input[name=email]", email)
-    page.wait_for_timeout(2300)
-    wait_turnstile(page)
-    page.click("main button[type=submit]")
-    page.wait_for_selector("[data-demo-link]")
-    page.click("[data-demo-link]")
+    link = minted_link()
+    if link:  # remote run: the form is behind Turnstile
+        go(page, BASE + link)
+    else:
+        page.fill("input[name=email]", email)
+        page.wait_for_timeout(2300)
+        wait_turnstile(page)
+        page.click("main button[type=submit]")
+        page.wait_for_selector("[data-demo-link]")
+        page.click("[data-demo-link]")
     page.wait_for_selector("text=One more click")
     page.click("text=Sign me in")
     page.wait_for_load_state("networkidle")
@@ -1096,7 +1130,7 @@ def real_photo_upload(browser, vp):
     ctx = new_context(browser, vp)
     pg = ctx.new_page()
     errs = []
-    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    pg.on("console", lambda m: errs.append(m.text) if our_error(m) else None)
     ui_new_user(pg, "photo")
     name = f"Photo Check {vp}"
     fill_artist_form(pg, name, FIXTURES / "real-photo.jpg")
@@ -1228,7 +1262,7 @@ def editor_tabs(browser, states, vp, aid, vid):
     ctx = new_context(browser, vp, states["demo"])
     pg = ctx.new_page()
     errors = []
-    pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    pg.on("console", lambda m: errors.append(m.text) if our_error(m) else None)
     pg.on("pageerror", lambda e: errors.append(str(e)))
     for kind, id_, tabs in (("artists", aid, ARTIST_TABS), ("venues", vid, VENUE_TABS)):
         go(pg, BASE + f"/dashboard/{kind}/{id_}/edit")
@@ -1464,7 +1498,7 @@ def browse_sheet(browser):
     ctx = new_context(browser, "390")
     pg = ctx.new_page()
     errs = []
-    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    pg.on("console", lambda m: errs.append(m.text) if our_error(m) else None)
     pg.on("pageerror", lambda e: errs.append(str(e)))
 
     def button_count():
@@ -1654,7 +1688,7 @@ def browse_map(browser, states):
     ctx = new_context(browser, "1440")
     pg = ctx.new_page()
     errs = []
-    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    pg.on("console", lambda m: errs.append(m.text) if our_error(m) else None)
     pg.on("pageerror", lambda e: errs.append(str(e)))
     for kind, path in MAP_PAGES:
         go(pg, BASE + path)
@@ -1698,7 +1732,7 @@ def browse_map(browser, states):
         ctx = new_context(browser, "390", states.get(who) if who else None)
         pg = ctx.new_page()
         errs = []
-        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        pg.on("console", lambda m: errs.append(m.text) if our_error(m) else None)
         pg.on("pageerror", lambda e: errs.append(str(e)))
         label = "signed in" if who else "signed out"
         for kind, path in MAP_PAGES:

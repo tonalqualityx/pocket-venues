@@ -21,7 +21,7 @@ Full detail in `docs/inventory.md` (as of 2026-11-25, before phase 1). In short:
 
 **Phase 2 is built** (2026-11-26 to 27, commits `77eee1c` to `4e967a8`): the tabbed profile editors with a live preview, the search summary with filter chips, the phone filter sheet and date presets, the three-step tour editor, the trust line and the sticky Say hello bar, stepped onboarding with a safety step, Saved with hearts, and the hello safety line, report glosses and empty states. The gate is green on `4e967a8`: 310 tests and 276 page checks. Things a phase 3 card needs to know:
 
-- Migrations `0005` to `0011` are committed but not applied to the preview database (`0010_saves.sql`, `0011_onboarding.sql`). The next free number is `0012`, which the medium card takes. The redeploy card (3.4) applies them all.
+- Migrations `0001` to `0012` are all applied to the preview database (`0005` to `0012` on 2026-11-27, card 3.4). The next free number is `0013`.
 - Draft profiles from onboarding are `status = 'draft'` and only the safety step publishes them. A suspended member's profiles and tours carry `admin_hidden = 2`. Every public list, the map included, keeps to `status = 'active'` and leaves out hidden and suspended members the way the browse queries in `src/lib/queries.js` do.
 - The editor tabs are listed in `src/lib/tabs.js`; each tab is its own page (`?tab=music`) and saves through `POST /dashboard/{artists|venues}/:id/edit/:tab`, which writes only that tab's fields. Medium belongs on the artist Music tab.
 - Browse's chips are links built in `src/routes/browse.js`; the sheet script is `public/js/browse.js`; the sheet's count comes from `GET /api/count`, which runs the same filters as the pages. The map pill and any new filter join that chip row and that count. The query string is the shareable state: a new filter is one more parameter, never a required one.
@@ -32,7 +32,7 @@ Full detail in `docs/inventory.md` (as of 2026-11-25, before phase 1). In short:
 - Real email delivery on the preview is unproven; the admin test send is the way to prove it.
 - The repo has no GitHub remote yet (card "Put the Pocket Venues repo on GitHub (private)").
 
-**Phase 3 is built** up to the redeploy (2026-11-27): the browse map (`6ad4b44`, no migration), artist medium and its filter (`df34a6b`, migration `0012_medium.sql`) and the final design review (3.3, below). The redeploy card (3.4) applies `0005` to `0012` to the preview database.
+**Phase 3 is built** up to the redeploy (2026-11-27): the browse map (`6ad4b44`, no migration), artist medium and its filter (`df34a6b`, migration `0012_medium.sql`) and the final design review (3.3, below). **The preview is redeployed** (card 3.4, 2026-11-27): migrations `0005` to `0012` applied, the full app running at the private preview address, still behind the preview key and invite-only, with the remote smoke green (250 page checks, 0 failures).
 
 **What the final design review changed (card 3.3, 2026-11-27).** Every smoke screen was looked at at 1440 and 390 against design-patterns sections 2 to 4. Most of what was out of line came from one component's CSS reaching another, so the fixes are mostly scoping:
 - The phone tab bar's rules no longer reach the page tabs (browse, hellos, saved): page tabs are the same underlined tabs at every width, 16px, and the Hellos counts no longer cover their labels.

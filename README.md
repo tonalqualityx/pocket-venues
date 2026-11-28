@@ -52,7 +52,7 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 
 ## Deploy
 
-1. `wrangler.jsonc` holds the preview database id `4d5f59d6-665a-47da-a0d2-7b6b5a3c5669`. The private preview is deployed and serving at https://pocket-venues.mike-837.workers.dev (behind a preview key, noindex). R2 is not enabled on the Cloudflare account yet; when the `PHOTOS` binding is missing the app keeps new photos in D1 (`src/lib/photos.js`). A launch uses a fresh D1 (step 6): `wrangler d1 create pocket-venues` and put its id in `wrangler.jsonc`.
+1. `wrangler.jsonc` holds the preview database id `4d5f59d6-665a-47da-a0d2-7b6b5a3c5669`. The private preview is deployed and serving at https://pocket-venues.mike-837.workers.dev (behind a preview key, noindex). The bucket `pocket-venues-photos` exists and the deployed Worker carries the `PHOTOS` binding; when the binding is missing the app keeps new photos in D1 (`src/lib/photos.js`). A launch uses a fresh D1 (step 6): `wrangler d1 create pocket-venues` and put its id in `wrangler.jsonc`.
 2. `wrangler d1 migrations apply pocket-venues --remote`; load `seed/places.sql` (required) and `seed/demo.sql` (preview only).
 3. **Lock the preview before anything else:** `wrangler secret put PREVIEW_KEY` (a long random string). From then on every request
    except `/robots.txt` needs the `pv_preview` cookie. Share the link `https://pocket-venues.mike-837.workers.dev/preview?key=<PREVIEW_KEY>`;
@@ -62,11 +62,15 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
    points at the preview; change it with any custom domain, because origin checks and digest links use it.
 5. `wrangler deploy`, run by hand: no script in this repo deploys or touches DNS. The gate (`scripts/qa.sh` and the `dev-*` scripts) is local only.
    Two scripts write to the preview D1 with `--remote`: `scripts/remote-reset-demo.sh` wipes it back to the demo seed, and `scripts/remote-smoke.sh`
-   adds invite rows, runs the browser smoke against the preview, and resets it before and after. Preview only.
+   adds invite rows, runs the browser smoke against the preview, and resets it before and after. Preview only. The preview runs the real Turnstile
+   widget, which a headless browser cannot pass, so `remote-smoke.sh` also adds a sign-in link for each invite (bound to that invite, as `/join` makes
+   one) and a session for the demo member, and the smoke opens those instead of submitting the sign-in form. A remote run therefore skips the
+   "sign-in link sent" page and the empty states made on purpose (they need the admin and the local database); `scripts/qa.sh` covers both locally.
+   Console errors logged from inside Cloudflare's Turnstile frame are not counted as the page's errors.
 6. **Launch on a fresh database, never the preview one.** The preview D1 holds the demo seed, including the public demo invite code
    (`demo-invite-open-door-0001`) and its demo accounts. Create a new D1, apply the migrations there, and point `wrangler.jsonc` at it. Never run
    `demo-seed` or `scripts/remote-reset-demo.sh` against it. (As a backstop, invites from demo accounts are refused unless `DEMO_MODE` is `"true"`.)
-7. **Every migration, in order** (step 2's `wrangler d1 migrations apply pocket-venues --remote` runs the ones a database has not had yet): `0001_init.sql`, `0002_hardening.sql`, `0003_invites.sql`, `0004_settings.sql`, `0005_last_seen.sql`, `0006_suspend.sql`, `0007_reports_queue.sql`, `0008_hello_seen.sql`, `0009_notifications.sql`, `0010_saves.sql`, `0011_onboarding.sql` and `0012_medium.sql`. All are additive. The plan (section 2) records the preview database at `0004`, so `0005` to `0012` are applied by the redeploy card. The design review (plan card 3.3) added none. Then the round 2 switches (details below): create the R2 bucket, and create a Turnstile widget and set its secret.
+7. **Every migration, in order** (step 2's `wrangler d1 migrations apply pocket-venues --remote` runs the ones a database has not had yet): `0001_init.sql`, `0002_hardening.sql`, `0003_invites.sql`, `0004_settings.sql`, `0005_last_seen.sql`, `0006_suspend.sql`, `0007_reports_queue.sql`, `0008_hello_seen.sql`, `0009_notifications.sql`, `0010_saves.sql`, `0011_onboarding.sql` and `0012_medium.sql`. All are additive. All twelve are applied to the preview database (`0005` to `0012` on 2026-11-27, plan card 3.4). Then the round 2 switches (details below): create the R2 bucket, and create a Turnstile widget and set its secret.
 
 ### Round 2 config
 
