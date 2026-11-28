@@ -52,7 +52,7 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 
 ## Deploy
 
-1. `wrangler.jsonc` holds the preview database id `4d5f59d6-665a-47da-a0d2-7b6b5a3c5669`. The private preview is deployed and serving at https://pocket-venues.mike-837.workers.dev (behind a preview key, noindex). The bucket `pocket-venues-photos` exists and the deployed Worker carries the `PHOTOS` binding; when the binding is missing the app keeps new photos in D1 (`src/lib/photos.js`). A launch uses a fresh D1 (step 6): `wrangler d1 create pocket-venues` and put its id in `wrangler.jsonc`.
+1. `wrangler.jsonc` holds the preview database id `4d5f59d6-665a-47da-a0d2-7b6b5a3c5669`. The private preview is deployed and serving at https://pocket-venues.mike-837.workers.dev (behind a preview key, noindex). **Deployed: commit `4b28a92` on 2026-11-27** (Worker version `d095f629`), with migrations `0001` to `0012` applied; a later deploy updates this line. The bucket `pocket-venues-photos` exists and the deployed Worker carries the `PHOTOS` binding; when the binding is missing the app keeps new photos in D1 (`src/lib/photos.js`). A launch uses a fresh D1 (step 6): `wrangler d1 create pocket-venues` and put its id in `wrangler.jsonc`.
 2. `wrangler d1 migrations apply pocket-venues --remote`; load `seed/places.sql` (required) and `seed/demo.sql` (preview only).
 3. **Lock the preview before anything else:** `wrangler secret put PREVIEW_KEY` (a long random string). From then on every request
    except `/robots.txt` needs the `pv_preview` cookie. Share the link `https://pocket-venues.mike-837.workers.dev/preview?key=<PREVIEW_KEY>`;
