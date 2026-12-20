@@ -2,7 +2,7 @@
 # The test suite in one command: fresh local database -> start wrangler dev -> node tests -> stop dev.
 # With file arguments it runs only those suites: bash scripts/test.sh tests/saved.test.mjs tests/map.test.mjs
 # No browser, no Python packages, no Cloudflare account: everything runs locally.
-# Needs Node 20+, Python 3 (standard library only) and wrangler (`npm i -g wrangler`, or it falls back to npx).
+# Needs Node 22.13+ (node:sqlite), Python 3 (standard library only) and wrangler (`npm i -g wrangler`, or it falls back to npx).
 # Exits with the node test runner's exit code, and always stops the dev server it started.
 set -uo pipefail
 

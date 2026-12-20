@@ -16,7 +16,7 @@ npm test                         # or: bash scripts/test.sh
 ```
 
 One command, no browser and no Cloudflare account: it builds a fresh local database, starts `wrangler dev` on
-127.0.0.1:8787, runs every `node:test` suite against it and stops the server. It needs Node 20 or later, Python 3
+127.0.0.1:8787, runs every `node:test` suite against it and stops the server. It needs Node 22.13 or later (for `node:sqlite`), Python 3
 (standard library only) and wrangler 4 (`npm i -g wrangler`; without it the script runs `npx wrangler@4`). It exits
 with the test runner's exit code, and a full run takes about 4 minutes. `PORT=8790 npm test` runs it on another port.
 
