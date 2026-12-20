@@ -106,7 +106,7 @@ tests/                  node:test suites (index.js makes `node --test tests/` wo
 (site `1x00000000000000000000AA`, secret `1x0000000000000000000000000000000AA`). They are public values, not credentials. To turn it on for the preview:
 create a Turnstile widget for the workers.dev hostname (and later pocketvenues.com) in the Cloudflare dashboard, put the site key in
 `TURNSTILE_SITE_KEY` in `wrangler.jsonc`, then `wrangler secret put TURNSTILE_SECRET`. With a real key the server also checks that the widget's
-`action` and `hostname` match. The test key skips those checks only when `SITE_URL` is `localhost` or `127.0.0.1`. Turnstile needs JavaScript, so signing in without JavaScript says so and fails politely while it is on.
+`action` and `hostname` match. The test key skips those checks only when `SITE_URL` is `localhost`, a `*.localhost` name or `127.0.0.1`. Turnstile needs JavaScript, so signing in without JavaScript says so and fails politely while it is on.
 
 **R2 photos.** The binding `PHOTOS` points at bucket `pocket-venues-photos`. Local dev simulates it, no account needed. Before the first deploy:
 `wrangler r2 bucket create pocket-venues-photos`. Without the binding the app still works and keeps new photos in D1. After deploying with the

@@ -13,7 +13,8 @@ export const TURNSTILE_FAIL_MESSAGE = "We could not check that you are a person.
 function isLocalSite(env) {
   try {
     const h = new URL(env.SITE_URL).hostname;
-    return h === "localhost" || h === "127.0.0.1";
+    // *.localhost always resolves to this machine (RFC 6761), so a dev copy at app.localhost counts as local too.
+    return h === "localhost" || h.endsWith(".localhost") || h === "127.0.0.1";
   } catch {
     return false;
   }

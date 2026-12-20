@@ -185,14 +185,16 @@ test("#4 end to end: the note is on the /join page; at most 3 invite emails per 
 });
 
 // ---- #6 test key only on localhost
-test("#6 the always-pass test key skips action and hostname checks only on localhost or 127.0.0.1", async () => {
+test("#6 the always-pass test key skips action and hostname checks only on localhost, *.localhost or 127.0.0.1", async () => {
   const answer = { success: true }; // the test key's answers carry no action or hostname
   const stub = async () => ({ json: async () => answer });
   const f = new URLSearchParams({ "cf-turnstile-response": "tok" });
   const env = (SITE_URL) => ({ TURNSTILE_SITE_KEY: TEST_SITE_KEY, TURNSTILE_SECRET: "s", SITE_URL });
   assert.equal((await verifyTurnstile(env("http://127.0.0.1:8787"), req, f, "signin", { fetchImpl: stub })).ok, true);
   assert.equal((await verifyTurnstile(env("http://localhost:8787"), req, f, "signin", { fetchImpl: stub })).ok, true);
-  for (const site of ["https://pocket-venues.mike-837.workers.dev", "https://pocketvenues.com", "http://127.0.0.1.evil.example", "", undefined]) {
+  assert.equal((await verifyTurnstile(env("http://pocket-venues.localhost:8787"), req, f, "signin", { fetchImpl: stub })).ok, true);
+  assert.equal((await verifyTurnstile(env("http://a.b.localhost"), req, f, "signin", { fetchImpl: stub })).ok, true);
+  for (const site of ["https://pocket-venues.mike-837.workers.dev", "https://pocketvenues.com", "http://127.0.0.1.evil.example", "http://localhost.evil.example", "http://evillocalhost", "https://localhost-pocketvenues.com", "", undefined]) {
     assert.equal((await verifyTurnstile(env(site), req, f, "signin", { fetchImpl: stub })).ok, false, `fails closed on ${site}`);
   }
 });
