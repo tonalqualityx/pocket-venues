@@ -1,6 +1,7 @@
 // Test helpers: a tiny cookie-jar HTTP client and a few HTML scrapers. Zero dependencies.
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -257,9 +258,28 @@ export async function createTour(c, artistId, { title = "Test Tour " + rnd(4), s
   return { id: Math.max(...ids), title };
 }
 
-// ---- local DB (read-only checks, and the cron test) ----
+// ---- local DB (read-only checks, setup writes, and the cron test) ----
+// Opens the SQLite file the local dev server keeps for D1 and runs the query in this process: about 1 ms a call, where
+// spawning `wrangler d1 execute` took over a second. SQLite's own locking keeps the two processes safe; busy_timeout waits
+// out a write in progress. Set SQL_VIA_WRANGLER=1 to go through wrangler instead (the slow, original path).
+let localDb = null;
+function openLocalDb() {
+  const dir = join(ROOT, ".wrangler/state/v3/d1/miniflare-D1DatabaseObject");
+  const file = existsSync(dir) && readdirSync(dir).find((n) => /^[0-9a-f]{64}\.sqlite$/.test(n));
+  if (!file) throw new Error(`no local D1 database in ${dir}: run scripts/dev-reset.sh first`);
+  const db = new DatabaseSync(join(dir, file));
+  db.exec("PRAGMA busy_timeout = 10000");
+  return db;
+}
+
 export function sql(query) {
   sqlRan = true;
+  if (process.env.SQL_VIA_WRANGLER === "1") return sqlViaWrangler(query);
+  localDb ??= openLocalDb();
+  return localDb.prepare(query).all().map((row) => ({ ...row }));
+}
+
+function sqlViaWrangler(query) {
   // A second process reads the same SQLite files the dev server writes, so a busy lock is normal. Retry a few times.
   let last;
   for (let attempt = 0; attempt < 10; attempt++) {

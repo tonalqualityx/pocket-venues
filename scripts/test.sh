@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # The test suite in one command: fresh local database -> start wrangler dev -> node tests -> stop dev.
+# With file arguments it runs only those suites: bash scripts/test.sh tests/saved.test.mjs tests/map.test.mjs
 # No browser, no Python packages, no Cloudflare account: everything runs locally.
 # Needs Node 20+, Python 3 (standard library only) and wrangler (`npm i -g wrangler`, or it falls back to npx).
 # Exits with the node test runner's exit code, and always stops the dev server it started.
@@ -27,7 +28,11 @@ bash "$ROOT/scripts/dev-reset.sh" || { echo "test: local database reset failed" 
 bash "$ROOT/scripts/dev-start.sh" || { echo "test: wrangler dev did not start (see .wrangler/dev.log)" >&2; exit 1; }
 STARTED=1
 
-BASE_URL="http://127.0.0.1:$PORT" node --test "$ROOT/tests/"
+if [ "$#" -gt 0 ]; then
+  BASE_URL="http://127.0.0.1:$PORT" node --test "$@"
+else
+  BASE_URL="http://127.0.0.1:$PORT" node --test "$ROOT/tests/"
+fi
 RC=$?
 stop_dev
 exit "$RC"

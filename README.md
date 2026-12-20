@@ -18,7 +18,13 @@ npm test                         # or: bash scripts/test.sh
 One command, no browser and no Cloudflare account: it builds a fresh local database, starts `wrangler dev` on
 127.0.0.1:8787, runs every `node:test` suite against it and stops the server. It needs Node 20 or later, Python 3
 (standard library only) and wrangler 4 (`npm i -g wrangler`; without it the script runs `npx wrangler@4`). It exits
-with the test runner's exit code. `PORT=8790 npm test` runs it on another port.
+with the test runner's exit code, and a full run takes about 4 minutes. `PORT=8790 npm test` runs it on another port.
+
+For a quick check on one area, name its suites: `npm test -- tests/saved.test.mjs` (about 20 seconds, most of it the
+database reset). With a server already up from `scripts/dev-start.sh`, `node --test tests/saved.test.mjs` skips the reset.
+
+The tests read and set up the local database through `sql()` in `tests/helpers.mjs`, which opens the dev server's SQLite
+file in the test process. `SQL_VIA_WRANGLER=1` sends each query through `wrangler d1 execute` instead, which is much slower.
 
 ## Run it locally
 
