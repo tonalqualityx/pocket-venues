@@ -64,7 +64,9 @@ test("failures all fail closed", async () => {
 test("a slow siteverify times out and fails closed", async () => {
   const hang = (url, init) => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason)));
   const t = Date.now();
-  const r = await verifyTurnstile(REAL, req, form("tok"), "signin", { fetchImpl: hang });
+  // AbortSignal.timeout's timer does not hold the event loop open; on Node 22 the runner would cancel the test while it waits.
+  const hold = setTimeout(() => {}, 10000);
+  const r = await verifyTurnstile(REAL, req, form("tok"), "signin", { fetchImpl: hang }).finally(() => clearTimeout(hold));
   assert.equal(r.ok, false);
   assert.ok(Date.now() - t < 7000, "gave up after about 5 seconds");
 });

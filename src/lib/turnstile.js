@@ -31,7 +31,9 @@ export async function verifyTurnstile(env, request, form, action, { fetchImpl = 
   if (ip) body.set("remoteip", ip);
   let data;
   try {
-    const res = await fetchImpl(VERIFY_URL, { method: "POST", body, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    // TURNSTILE_VERIFY_URL lets local tests answer siteverify offline; it is honoured only on a local dev host.
+    const url = isLocalSite(env) && env.TURNSTILE_VERIFY_URL ? String(env.TURNSTILE_VERIFY_URL) : VERIFY_URL;
+    const res = await fetchImpl(url, { method: "POST", body, signal: AbortSignal.timeout(TIMEOUT_MS) });
     data = await res.json();
   } catch (e) {
     console.error("turnstile siteverify failed:", e?.message || e);
