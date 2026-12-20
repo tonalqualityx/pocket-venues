@@ -9,6 +9,17 @@ The code lives in the private GitHub repo `tonalqualityx/pocket-venues` (https:/
 One Cloudflare Worker with static assets, D1, `send_email` and a daily cron. Server-rendered HTML, a little
 vanilla JS for enhancement only. **Zero npm dependencies** (`package.json` has scripts only; wrangler is global).
 
+## Run the tests
+
+```
+npm test                         # or: bash scripts/test.sh
+```
+
+One command, no browser and no Cloudflare account: it builds a fresh local database, starts `wrangler dev` on
+127.0.0.1:8787, runs every `node:test` suite against it and stops the server. It needs Node 20 or later, Python 3
+(standard library only) and wrangler 4 (`npm i -g wrangler`; without it the script runs `npx wrangler@4`). It exits
+with the test runner's exit code. `PORT=8790 npm test` runs it on another port.
+
 ## Run it locally
 
 ```
@@ -211,3 +222,8 @@ https://citadel.becomeindelible.com/tasks/26f87dfc-ac93-4c5d-8965-cf12b94e48d6).
 **Account hub.** `/account` (in the Me menu on the desktop header and the phone tab) is a flat list of rows that each open one screen: Name (`/account/name`, edits `users.display_name` with the same 2 to 60 character check as `/welcome`), Email (greyed, "Write to us to change it"), Notifications, Blocked people (`/account/blocked`, each with an Unblock POST that deletes only rows where the blocker is the signed-in member) and Sign out. No migration. Deleting the account and signing out of other devices are not built (plan 6.7). Tests: `tests/account.test.mjs`; the smoke checks the three new pages with axe at 1440 and 390.
 
 **Email notices and notification settings.** A hello emails its recipient and an accept emails the hello's sender (`src/lib/notices.js`): the two profile names and a link to the hello page, never the note, an address or contact details. Hello and accept emails together stop at 5 per member per day; the extra is logged as `capped`. `DEMO_MODE=true` logs them to `email_log` instead of sending, like every other email. `/account/notifications` (in the Me menu) has a switch for each email (hello, accepted, touring digest) and each venue's touring alert controls; the digest skips members who turned it off. The alerts page shows a dismissible "Get told when artists pass near you" card while a venue has alerts off. Migration `0009_notifications.sql` is additive (four columns on `users`, all on except the card's date, and one index); `scripts/dev-reset.sh` applies it. Tests: `tests/notifications.test.mjs`; the smoke checks the new page with axe at 1440 and 390.
+
+## License
+
+MIT, see `LICENSE`. Two bundled files keep their own licenses: the self-hosted fonts (`public/fonts/OFL.txt`, SIL Open
+Font License) and the vendored axe-core used by the browser smoke test (`tests/browser/vendor/axe-LICENSE.txt`).
