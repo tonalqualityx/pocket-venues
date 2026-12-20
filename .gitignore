@@ -8,3 +8,4 @@ seed/places.sql
 __pycache__/
 .preview-key
 seed/demo.sql
+research/shots-full-app/

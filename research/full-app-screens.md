@@ -1,6 +1,6 @@
 # Pocket Venues: full-app screen research (signed-in, inbox, admin)
 
-Research date 2026-11-25. Screenshots in `research/shots-full-app/`, each as `-desktop.png` and `-mobile.png` (82 screens, 164 files, about 47 MB). Reproduce round 1 with `research/scripts/shoot-full-app.py` and round 2 with `research/scripts/shoot-full-app-phone.py` (both Playwright; desktop 1440x900, mobile 390x844 `is_mobile` iPhone UA at 2x). Complements `design-patterns.md`, which covers public pages.
+Research date 2026-11-25. Screenshots in `research/shots-full-app/` (kept out of the repo: they are other companies' images; the scripts below make them again), each as `-desktop.png` and `-mobile.png` (82 screens, 164 files, about 47 MB). Reproduce round 1 with `research/scripts/shoot-full-app.py` and round 2 with `research/scripts/shoot-full-app-phone.py` (both Playwright; desktop 1440x900, mobile 390x844 `is_mobile` iPhone UA at 2x). Complements `design-patterns.md`, which covers public pages.
 
 **How these were captured.** No accounts, no logins, no forms. Two rounds.
 - **Round 1 (44 screens, docs images).** Signed-in and admin screens are the UI images embedded in public help and docs pages, shot as element screenshots of the image itself. The same source image is used for both files unless noted; the mobile file is the page rendered at 390 wide, so it shows the image scaled down, not a native phone layout. Sections below list these first.
