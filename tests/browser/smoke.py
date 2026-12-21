@@ -512,6 +512,9 @@ def tour_editor_steps(browser, states, vp, aid):
         fs.locator(f'[data-date="{key}"]').click()
 
     d1 = dt.date.today() + dt.timedelta(days=10)
+    if (d1 + dt.timedelta(days=2)).month != d1.month:
+        # the picker shows one month at a time: keep the three days in one month
+        d1 = (d1 + dt.timedelta(days=2)).replace(day=1)
     d2 = d1 + dt.timedelta(days=2)
     click_day(d1)
     click_day(d2)
